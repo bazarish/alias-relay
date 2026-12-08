@@ -349,12 +349,10 @@ void checkTokenKeys()
         now + kKeyNoticeSeconds + kKeyIssueSeconds + kKeyAcceptSeconds};
     const RootSigned doc = pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(body));
 
-    DenomKeyBody early = body;
-    early.issueFrom = now + kHour;
-    early.issueUntil = early.issueFrom + kKeyIssueSeconds;
-    early.acceptUntil = early.issueUntil + kKeyAcceptSeconds;
+    DenomKeyBody misnamed = body;
+    misnamed.keyId = keyDigest(misnamed.keyId);
     CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
-        t.addEntry(Entry{now, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(early))}});
+        t.addEntry(Entry{now, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(misnamed))}});
     }));
     CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
         t.addEntry(Entry{now, DenomKey{RootSigned{doc.body, signBody(pair.master.headKey, kDenomKeyDomain, doc.body)}}});
@@ -389,16 +387,28 @@ void checkTokenKeys()
     pair.master.step(pair.published, now, [&](Transition& t) {
         t.addEntry(Entry{now, DenomStop{pair.master.rootDoc(kDenomStopDomain, encodeDenomStopBody(body.keyId))}});
     });
-    const DenomKeyBody replacement = window(overlap, now + 1 + kKeyNoticeSeconds);
+    const DenomKeyBody early = window(overlap, now + 1 + kHour);
+    CHECK_THROWS(pair.master.step(pair.published, now + 1, [&](Transition& t) {
+        t.addEntry(Entry{now + 1, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(early))}});
+    }));
+    const blindrsa::SigningKey fresh = blindrsa::SigningKey::generate();
+    DenomKeyBody firstOfValue = window(body, now + 1);
+    firstOfValue.valueUsd = 20;
+    firstOfValue.spki = fresh.publicKey().der();
+    firstOfValue.keyId = keyDigest(firstOfValue.spki);
     pair.master.step(pair.published, now + 1, [&](Transition& t) {
-        t.addEntry(Entry{now + 1, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(replacement))}});
+        t.addEntry(Entry{now + 1, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(firstOfValue))}});
     });
-    pair.sync(now + 1);
-    CHECK(pair.mirror.denomKeys().size() == 2);
+    const DenomKeyBody replacement = window(overlap, now + 2 + kKeyNoticeSeconds);
+    pair.master.step(pair.published, now + 2, [&](Transition& t) {
+        t.addEntry(Entry{now + 2, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(replacement))}});
+    });
+    pair.sync(now + 2);
+    CHECK(pair.mirror.denomKeys().size() == 3);
 
     const std::uint64_t laterSeq = pair.published.head().seq + 10;
-    CHECK_THROWS(pair.master.step(pair.published, now + 2, [&](Transition& t) {
-        t.addEntry(Entry{now + 2, RulesChange{pair.master.rootDoc(kRulesDomain,
+    CHECK_THROWS(pair.master.step(pair.published, now + 3, [&](Transition& t) {
+        t.addEntry(Entry{now + 3, RulesChange{pair.master.rootDoc(kRulesDomain,
             encodeRulesBody(RulesBody{kKnownRulesVersion + 1, laterSeq, kFirstPrices}))}});
     }));
 }

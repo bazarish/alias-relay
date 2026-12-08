@@ -553,11 +553,20 @@ void Transition::checkEntry(const Entry& entry, const std::uint64_t index)
         if (!isDenomination(body.valueUsd)) {
             throw Refused("no such denomination");
         }
-        if (body.issueFrom < at + kKeyNoticeSeconds || body.issueUntil != body.issueFrom + kKeyIssueSeconds
+        const auto sameValue = [&body](const auto& known) {
+            return std::any_of(known.begin(), known.end(),
+                [&body](const auto& one) { return one.second.body.valueUsd == body.valueUsd; });
+        };
+        const bool firstOfValue = !sameValue(registry_.denomKeys_) && !sameValue(denomKeys_);
+        if (body.issueFrom < at || (!firstOfValue && body.issueFrom < at + kKeyNoticeSeconds)
+            || body.issueUntil != body.issueFrom + kKeyIssueSeconds
             || body.acceptUntil != body.issueUntil + kKeyAcceptSeconds) {
             throw Refused("a token key keeps the notice and the terms");
         }
         (void)blindrsa::PublicKey::fromDer(body.spki);
+        if (body.keyId != keyDigest(body.spki)) {
+            throw Refused("a token key's id is its digest");
+        }
         if (denomKey(body.keyId).has_value()) {
             throw Refused("the token key is already known");
         }
