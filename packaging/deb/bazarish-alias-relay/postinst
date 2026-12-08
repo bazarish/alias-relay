@@ -1,0 +1,52 @@
+#!/bin/sh
+# Bazarish project (c) 2026
+# The config and the state are the operator's: made once when missing, never written over.
+set -e
+
+readonly kConfig=/etc/bazarish-alias-relay/relay.json
+readonly kState=/var/lib/bazarish-alias-relay
+readonly kListenPort=8460
+readonly kProxyPort=4444
+
+if [ "$1" = "configure" ]; then
+    if ! getent passwd bazarish-relay >/dev/null; then
+        adduser --system --group --home "$kState" --no-create-home bazarish-relay
+    fi
+    if [ ! -d /etc/bazarish-alias-relay ]; then
+        install -d -o root -g bazarish-relay -m 0750 /etc/bazarish-alias-relay
+    fi
+    if [ ! -d "$kState" ]; then
+        install -d -o bazarish-relay -g bazarish-relay -m 0700 "$kState"
+    fi
+    fresh=
+    if [ ! -e "$kConfig" ]; then
+        (
+            umask 027
+            cat > "$kConfig" <<CONFIG
+{
+  "listen": {"host": "127.0.0.1", "port": $kListenPort},
+  "proxy": {"host": "127.0.0.1", "port": $kProxyPort},
+  "stateDir": "$kState",
+  "pollSeconds": 30,
+  "logLevel": "info"
+}
+CONFIG
+        )
+        chgrp bazarish-relay "$kConfig"
+        fresh=yes
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        systemctl try-restart bazarish-alias-relay.service
+    fi
+    if [ -n "$fresh" ]; then
+        cat <<NOTICE
+The Bazarish alias relay is installed and not started. To finish:
+
+1. Point an i2pd server tunnel at 127.0.0.1:$kListenPort and keep i2pd's HTTP proxy
+   on 127.0.0.1:$kProxyPort (or set "proxy" in $kConfig).
+2. systemctl enable --now bazarish-alias-relay
+3. Open http://127.0.0.1:$kListenPort/ for its status.
+NOTICE
+    fi
+fi

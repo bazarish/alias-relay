@@ -1,0 +1,44 @@
+[Unit]
+Description=Bazarish alias registry relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bazarish-relay
+Group=bazarish-relay
+ExecStart=/usr/lib/bazarish-alias-relay/bazarish-alias-relay --config /etc/bazarish-alias-relay/relay.json
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+StateDirectory=bazarish-alias-relay
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+MemoryDenyWriteExecute=true
+LockPersonality=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RemoveIPC=true
+UMask=0077
+ReadWritePaths=/var/lib/bazarish-alias-relay
+
+[Install]
+WantedBy=multi-user.target

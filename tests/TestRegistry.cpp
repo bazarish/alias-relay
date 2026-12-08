@@ -1,0 +1,442 @@
+// Bazarish project (c) 2026
+#include "RegistryKit.hpp"
+#include "TestUtil.hpp"
+
+using namespace registrykit;
+
+namespace {
+
+constexpr std::uint64_t kHour = 60 * 60;
+constexpr std::uint64_t kCellContentByte = 0x5a;
+
+struct Pair {
+    testutil::ScratchDir dir{"registry"};
+    Publisher master;
+    Registry published{dir.path() / "master.db", publicKeyOf(master.root)};
+    Registry mirror{dir.path() / "relay.db", publicKeyOf(master.root)};
+
+    void sync(const std::uint64_t now)
+    {
+        const std::optional<Update> update = published.updateSince(mirror.head().seq);
+        CHECK(update.has_value());
+        mirror.apply(*update, now);
+        CHECK(mirror.head() == published.head());
+    }
+};
+
+Grant grantOf(const NameSlot& name, const Identity& owner, const std::uint64_t years, const std::uint64_t at)
+{
+    return Grant{name.slot, publicKeyOf(owner), priceOf(kFirstPrices, name.slot.length), at + years * kYearSeconds,
+        receipt()};
+}
+
+bool sameState(Registry& a, Registry& b)
+{
+    return a.head() == b.head() && a.slotCount() == b.slotCount() && a.cellCount() == b.cellCount();
+}
+
+void checkGrantAndMirror()
+{
+    Pair pair;
+    const Holder alice;
+    const NameSlot name = deriveSlot(AliasQuery{"alice"});
+    const Identity owner = alice.owner(name.slot);
+    std::uint64_t now = kStart;
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, grantOf(name, owner, 1, now)});
+    });
+    pair.sync(now);
+
+    const Head head = pair.mirror.head();
+    const std::optional<Bytes> leaf = pair.mirror.leafBytes(name.slot.id);
+    CHECK(leaf.has_value());
+    CHECK(sparseRootOf(name.slot.id, sparseLeafHash(name.slot.id, *leaf), pair.mirror.slotProof(name.slot.id))
+        == head.stateRoot);
+    CHECK(decodeLeaf(*leaf).term->owner == publicKeyOf(owner));
+
+    const NameSlot absent = deriveSlot(AliasQuery{"nobody"});
+    CHECK(sparseRootOf(absent.slot.id, std::nullopt, pair.mirror.slotProof(absent.slot.id)) == head.stateRoot);
+
+    now += kHour;
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, grantOf(name, Holder().owner(name.slot), 1, now)});
+    }));
+    CHECK(pair.published.head() == head);
+
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        Grant cheap = grantOf(deriveSlot(AliasQuery{"bob"}), owner, 1, now);
+        cheap.priceUsd -= 1;
+        t.addEntry(Entry{now, cheap});
+    }));
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, grantOf(deriveSlot(AliasQuery{"bob"}), owner, kMaxPrepaidYears + 1, now)});
+    }));
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        Grant odd = grantOf(deriveSlot(AliasQuery{"bob"}), owner, 1, now);
+        odd.expiresAt += kHour;
+        t.addEntry(Entry{now, odd});
+    }));
+    CHECK(pair.published.head() == head);
+    CHECK(sameState(pair.published, pair.mirror));
+}
+
+void checkRecordsAndLifecycle()
+{
+    Pair pair;
+    const Holder alice;
+    const NameSlot name = deriveSlot(AliasQuery{"alice"});
+    const Identity owner = alice.owner(name.slot);
+    std::uint64_t now = kStart;
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, grantOf(name, owner, 1, now)});
+    });
+
+    now += kHour;
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot.id);
+        leaf.record = makeRecord(name, owner, 1, std::string("descriptor-1"));
+        leaf.lastSeq = 1;
+        t.putLeaf(leaf);
+    });
+    pair.sync(now);
+    const Leaf stored = decodeLeaf(*pair.mirror.leafBytes(name.slot.id));
+    CHECK(openRecord(name.bindingKey, name.slot, 1, keyIdOf(publicKeyOf(owner)),
+              stored.record->box)->descriptor == "descriptor-1");
+
+    now += kHour;
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot.id);
+        leaf.record = makeRecord(name, owner, 1, std::string("again"));
+        t.putLeaf(leaf);
+    }));
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot.id);
+        leaf.record = makeRecord(name, Holder().owner(name.slot), 2, std::string("stranger"));
+        leaf.lastSeq = 2;
+        t.putLeaf(leaf);
+    }));
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot.id);
+        leaf.record.reset();
+        t.putLeaf(leaf);
+    }));
+
+    const std::uint64_t expiry = decodeLeaf(*pair.published.leafBytes(name.slot.id)).term->expiresAt;
+    now = expiry + kHour;
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot.id);
+        leaf.record = makeRecord(name, owner, 2, std::string("frozen"));
+        leaf.lastSeq = 2;
+        t.putLeaf(leaf);
+    }));
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, grantOf(name, Holder().owner(name.slot), 1, now)});
+    }));
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, Renew{name.slot, expiry + kYearSeconds, receipt()}});
+    });
+    pair.sync(now);
+
+    now = expiry + kYearSeconds + kFreezeSeconds + kHour;
+    const Holder bob;
+    const Identity next = bob.owner(name.slot);
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, grantOf(name, next, 1, now)});
+    });
+    now += kHour;
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot.id);
+        leaf.record = makeRecord(name, next, 1, std::string("restart"));
+        leaf.lastSeq = 1;
+        t.putLeaf(leaf);
+    }));
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot.id);
+        CHECK(!leaf.record.has_value());
+        CHECK(leaf.lastSeq == 1);
+        leaf.record = makeRecord(name, next, 2, std::string("bob"));
+        leaf.lastSeq = 2;
+        t.putLeaf(leaf);
+    });
+    pair.sync(now);
+    CHECK(sameState(pair.published, pair.mirror));
+}
+
+void checkTransfer()
+{
+    Pair pair;
+    const NameSlot name = deriveSlot(AliasQuery{"carol"});
+    const Identity seller = Holder().owner(name.slot);
+    const Identity buyer = Holder().owner(name.slot);
+    std::uint64_t now = kStart;
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, grantOf(name, seller, 2, now)});
+    });
+    const std::uint64_t termIndex = decodeLeaf(*pair.published.leafBytes(name.slot.id)).term->logIndex;
+
+    now += kHour;
+    const Offer offer = makeOffer(name.slot, seller, termIndex, publicKeyOf(buyer), now + kOfferMaxSeconds);
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot.id);
+        leaf.offer = offer;
+        t.putLeaf(leaf);
+    });
+    pair.sync(now);
+
+    now += kHour;
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, Transfer{name.slot, offer, signBody(seller, kAcceptDomain, offer.body),
+            priceOf(kFirstPrices, name.slot.length)}});
+    }));
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        const Offer forged = makeOffer(name.slot, buyer, termIndex, publicKeyOf(buyer), now + kHour);
+        t.addEntry(Entry{now, Transfer{name.slot, forged, signBody(buyer, kAcceptDomain, forged.body),
+            priceOf(kFirstPrices, name.slot.length)}});
+    }));
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, Transfer{name.slot, offer, signBody(buyer, kAcceptDomain, offer.body),
+            priceOf(kFirstPrices, name.slot.length)}});
+    });
+    pair.sync(now);
+    const Leaf moved = decodeLeaf(*pair.mirror.leafBytes(name.slot.id));
+    CHECK(moved.term->owner == publicKeyOf(buyer));
+    CHECK(!moved.offer.has_value());
+
+    now += kHour;
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, Transfer{name.slot, offer, signBody(buyer, kAcceptDomain, offer.body),
+            priceOf(kFirstPrices, name.slot.length)}});
+    }));
+    CHECK(sameState(pair.published, pair.mirror));
+}
+
+void checkCells()
+{
+    Pair pair;
+    const Holder alice;
+    const CellKeys keys = cellKeys(alice.nameSeed);
+    const Bytes content(1, kCellContentByte);
+    std::uint64_t now = kStart;
+    pair.master.step(pair.published, now, [&](Transition& t) { t.putCell(makeCell(keys, 1, now, content)); });
+    now += kHour;
+    pair.master.step(pair.published, now, [&](Transition& t) { t.putCell(makeCell(keys, 2, now, content)); });
+    pair.sync(now);
+    const Cell stored = decodeCell(*pair.mirror.cellBytes(keys.cellId));
+    CHECK(openCell(keys.sealSeed, keys.cellId, 2, stored.box)->bytes() == content);
+
+    now += kHour;
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) { t.putCell(makeCell(keys, 2, now, content)); }));
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        Cell squatter = makeCell(cellKeys(Holder().nameSeed), 3, now, content);
+        squatter.key = publicKeyOf(keys.signer);
+        t.putCell(squatter);
+    }));
+
+    const Holder idle;
+    const CellKeys idleKeys = cellKeys(idle.nameSeed);
+    pair.master.step(pair.published, now, [&](Transition& t) { t.putCell(makeCell(idleKeys, 1, now, content)); });
+    pair.sync(now);
+    CHECK(pair.mirror.cellCount() == 2);
+
+    now += kCellIdleSeconds - kHour;
+    pair.master.step(pair.published, now, [&](Transition& t) { t.putCell(makeCell(keys, 3, now, content)); });
+    pair.sync(now);
+    CHECK(pair.mirror.cellCount() == 2);
+    now += 2 * kHour;
+    pair.master.step(pair.published, now, [&](Transition& t) { t.putCell(makeCell(keys, 4, now, content)); });
+    pair.sync(now);
+    CHECK(pair.mirror.cellCount() == 1);
+    CHECK(!pair.mirror.cellBytes(idleKeys.cellId).has_value());
+    CHECK(sparseRootOf(idleKeys.cellId, std::nullopt, pair.mirror.cellProof(idleKeys.cellId))
+        == pair.mirror.head().cellRoot);
+}
+
+void checkMirrorRefusals()
+{
+    Pair pair;
+    const NameSlot name = deriveSlot(AliasQuery{"dave"});
+    const Identity owner = Holder().owner(name.slot);
+    std::uint64_t now = kStart;
+    pair.master.step(pair.published, now, [&](Transition& t) { t.addEntry(Entry{now, grantOf(name, owner, 1, now)}); });
+    pair.sync(now);
+    now += kHour;
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot.id);
+        leaf.record = makeRecord(name, owner, 1, std::string("x"));
+        leaf.lastSeq = 1;
+        t.putLeaf(leaf);
+        t.addEntry(Entry{now, grantOf(deriveSlot(AliasQuery{"erin"}), owner, 1, now)});
+    });
+    const Head before = pair.mirror.head();
+    const Update honest = *pair.published.updateSince(before.seq);
+
+    const auto refused = [&](const Update& update, const std::uint64_t clock) {
+        bool thrown = false;
+        try {
+            pair.mirror.apply(update, clock);
+        } catch (const std::exception&) {
+            thrown = true;
+        }
+        CHECK(thrown);
+        CHECK(pair.mirror.head() == before);
+    };
+
+    Update dropped = honest;
+    dropped.entries.clear();
+    refused(dropped, now);
+
+    Update hidden = honest;
+    hidden.leaves.clear();
+    refused(hidden, now);
+
+    Update tampered = honest;
+    tampered.head.sig.pq[0] ^= 1;
+    refused(tampered, now);
+
+    refused(honest, now - 2 * kClockSkewSeconds - kHour);
+
+    Update lying = honest;
+    Leaf leaf = decodeLeaf(lying.leaves.front());
+    leaf.lastSeq += 1;
+    lying.leaves.front() = encodeLeaf(leaf);
+    refused(lying, now);
+
+    Publisher stranger;
+    Update foreign = honest;
+    foreign.head = stranger.sign(decodeHead(honest.head.head));
+    refused(foreign, now);
+
+    pair.mirror.apply(honest, now);
+    CHECK(sameState(pair.published, pair.mirror));
+    CHECK_THROWS(pair.mirror.apply(honest, now));
+}
+
+void checkEpochAndTime()
+{
+    Pair pair;
+    std::uint64_t now = kStart;
+    const NameSlot name = deriveSlot(AliasQuery{"frank"});
+    const Identity owner = Holder().owner(name.slot);
+    pair.master.epoch = 2;
+    pair.master.step(pair.published, now, [&](Transition& t) { t.addEntry(Entry{now, grantOf(name, owner, 1, now)}); });
+    now += kHour;
+    pair.master.epoch = 1;
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, grantOf(deriveSlot(AliasQuery{"gina"}), owner, 1, now)});
+    }));
+    pair.master.epoch = 2;
+    CHECK_THROWS(pair.master.step(pair.published, now - 2 * kHour, [&](Transition& t) {
+        t.addEntry(Entry{now - 2 * kHour, grantOf(deriveSlot(AliasQuery{"gina"}), owner, 1, now - 2 * kHour)});
+    }));
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now - 2 * kHour, grantOf(deriveSlot(AliasQuery{"gina"}), owner, 1, now - 2 * kHour)});
+    }));
+
+    pair.master.cert = pair.master.certify(pair.master.headKey, 0, now - 1);
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, grantOf(deriveSlot(AliasQuery{"gina"}), owner, 1, now)});
+    }));
+    pair.sync(now);
+}
+
+void checkTokenKeys()
+{
+    Pair pair;
+    std::uint64_t now = kStart;
+    const blindrsa::SigningKey token = blindrsa::SigningKey::generate();
+    const Bytes spki = token.publicKey().der();
+    const DenomKeyBody body{keyDigest(spki), 10, spki, now + kKeyNoticeSeconds, now + kKeyNoticeSeconds + kKeyIssueSeconds,
+        now + kKeyNoticeSeconds + kKeyIssueSeconds + kKeyAcceptSeconds};
+    const RootSigned doc = pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(body));
+
+    DenomKeyBody early = body;
+    early.issueFrom = now + kHour;
+    early.issueUntil = early.issueFrom + kKeyIssueSeconds;
+    early.acceptUntil = early.issueUntil + kKeyAcceptSeconds;
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(early))}});
+    }));
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, DenomKey{RootSigned{doc.body, signBody(pair.master.headKey, kDenomKeyDomain, doc.body)}}});
+    }));
+    pair.master.step(pair.published, now, [&](Transition& t) { t.addEntry(Entry{now, DenomKey{doc}}); });
+
+    now += kHour;
+    const blindrsa::SigningKey twin = blindrsa::SigningKey::generate();
+    const auto window = [](DenomKeyBody key, const std::uint64_t issueFrom) {
+        key.issueFrom = issueFrom;
+        key.issueUntil = issueFrom + kKeyIssueSeconds;
+        key.acceptUntil = key.issueUntil + kKeyAcceptSeconds;
+        return key;
+    };
+    DenomKeyBody overlap = window(body, now + kKeyNoticeSeconds);
+    overlap.spki = twin.publicKey().der();
+    overlap.keyId = keyDigest(overlap.spki);
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(overlap))}});
+    }));
+
+    pair.master.tokens = {TokenCount{body.keyId, 3, 1}};
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, grantOf(deriveSlot(AliasQuery{"hank"}), Holder().owner(deriveSlot(AliasQuery{"hank"}).slot), 1, now)});
+    });
+    now += kHour;
+    pair.master.tokens = {TokenCount{body.keyId, 2, 1}};
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, grantOf(deriveSlot(AliasQuery{"ivan"}), Holder().owner(deriveSlot(AliasQuery{"ivan"}).slot), 1, now)});
+    }));
+    pair.master.tokens = {TokenCount{body.keyId, 3, 1}};
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, DenomStop{pair.master.rootDoc(kDenomStopDomain, encodeDenomStopBody(body.keyId))}});
+    });
+    const DenomKeyBody replacement = window(overlap, now + 1 + kKeyNoticeSeconds);
+    pair.master.step(pair.published, now + 1, [&](Transition& t) {
+        t.addEntry(Entry{now + 1, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(replacement))}});
+    });
+    pair.sync(now + 1);
+    CHECK(pair.mirror.denomKeys().size() == 2);
+
+    const std::uint64_t laterSeq = pair.published.head().seq + 10;
+    CHECK_THROWS(pair.master.step(pair.published, now + 2, [&](Transition& t) {
+        t.addEntry(Entry{now + 2, RulesChange{pair.master.rootDoc(kRulesDomain,
+            encodeRulesBody(RulesBody{kKnownRulesVersion + 1, laterSeq, kFirstPrices}))}});
+    }));
+}
+
+void checkReopen()
+{
+    testutil::ScratchDir dir("registry-reopen");
+    Publisher master;
+    const std::filesystem::path file = dir.path() / "master.db";
+    Head head;
+    {
+        Registry registry(file, publicKeyOf(master.root));
+        const NameSlot name = deriveSlot(AliasQuery{"judy"});
+        master.step(registry, kStart, [&](Transition& t) {
+            t.addEntry(Entry{kStart, grantOf(name, Holder().owner(name.slot), 1, kStart)});
+            t.putCell(makeCell(cellKeys(Holder().nameSeed), 1, kStart, Bytes{1}));
+        });
+        head = registry.head();
+    }
+    Registry reopened(file, publicKeyOf(master.root));
+    CHECK(reopened.head() == head);
+    CHECK(reopened.slotCount() == 1);
+    CHECK(reopened.cellCount() == 1);
+}
+
+}  // namespace
+
+int main()
+try {
+    checkGrantAndMirror();
+    checkRecordsAndLifecycle();
+    checkTransfer();
+    checkCells();
+    checkMirrorRefusals();
+    checkEpochAndTime();
+    checkTokenKeys();
+    checkReopen();
+    return 0;
+} catch (...) {
+    return testutil::failed();
+}

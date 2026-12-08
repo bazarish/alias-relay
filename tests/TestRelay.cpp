@@ -1,0 +1,225 @@
+// Bazarish project (c) 2026
+#include "Mirror.hpp"
+#include "ReadApi.hpp"
+#include "RegistryKit.hpp"
+#include "RelayKey.hpp"
+#include "StatusPage.hpp"
+#include "TestUtil.hpp"
+
+#include "bazarish/HttpClient.hpp"
+#include "bazarish/RegistryCbor.hpp"
+
+#include <atomic>
+#include <filesystem>
+
+using namespace registrykit;
+
+namespace {
+
+constexpr char kMasterName[] = "master.b32.i2p";
+constexpr std::chrono::seconds kPeriod{30};
+constexpr std::uint64_t kStep = 60;
+
+std::atomic<std::uint64_t> gNow{kStart};
+
+std::uint64_t testNow()
+{
+    return gNow.load();
+}
+
+// Stands in for the router's HTTP proxy: it takes the absolute-form target and asks the master's API.
+struct FakeProxy {
+    explicit FakeProxy(ReadApi& api) : server(http::Server::Options{})
+    {
+        server.route(http::kAnyMethod, "*", [&api, this](const http::Request& request) {
+            const std::string prefix = std::string("http://") + kMasterName;
+            if (!online || request.target.rfind(prefix, 0) != 0) {
+                http::Response refused;
+                refused.status = 502;
+                return refused;
+            }
+            http::Request forwarded = request;
+            forwarded.target = request.target.substr(prefix.size());
+            const std::size_t query = forwarded.target.find('?');
+            forwarded.path = forwarded.target.substr(0, query);
+            return api.answer(forwarded);
+        });
+        port = server.start();
+    }
+
+    http::Server server;
+    int port = 0;
+    std::atomic<bool> online{true};
+};
+
+struct Stand {
+    testutil::ScratchDir dir{"relay"};
+    Publisher master;
+    Registry published{dir.path() / "master.db", publicKeyOf(master.root)};
+    Registry relayed{dir.path() / "relay.db", publicKeyOf(master.root)};
+    RequestStats masterStats;
+    ReadApi masterApi{published, masterStats, testNow};
+    FakeProxy proxy{masterApi};
+    Mirror mirror{relayed, MasterLink{"127.0.0.1", proxy.port, kMasterName}, kPeriod, testNow};
+};
+
+void grantOne(Stand& stand, const std::string& name)
+{
+    gNow += kStep;
+    const std::uint64_t now = gNow;
+    const NameSlot slot = deriveSlot(AliasQuery{name});
+    stand.master.step(stand.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, Grant{slot.slot, publicKeyOf(Holder().owner(slot.slot)),
+            priceOf(kFirstPrices, slot.slot.length), now + kYearSeconds, receipt()}});
+    });
+}
+
+void checkMirrorFollows()
+{
+    Stand stand;
+    stand.mirror.pollOnce();
+    CHECK(stand.mirror.status().lastContact.has_value());
+    CHECK(!stand.mirror.status().stuckAtSeq.has_value());
+    CHECK(stand.relayed.head().seq == 0);
+
+    grantOne(stand, "alice");
+    grantOne(stand, "bob");
+    stand.mirror.pollOnce();
+    CHECK(stand.relayed.head() == stand.published.head());
+    CHECK(stand.mirror.status().lastApplied.has_value());
+
+    grantOne(stand, "carol");
+    stand.mirror.pollOnce();
+    CHECK(stand.relayed.head() == stand.published.head());
+    stand.mirror.pollOnce();
+    CHECK(!stand.mirror.status().stuckAtSeq.has_value());
+    CHECK(stand.relayed.slotCount() == 3);
+
+    const RelayHealth healthy = healthOf(stand.mirror.status(), testNow(), kPeriod);
+    CHECK(healthy.chainOk && healthy.masterOk);
+
+    stand.proxy.online = false;
+    gNow += kSilentRounds * kPeriod.count() + kStep;
+    stand.mirror.pollOnce();
+    const RelayHealth silent = healthOf(stand.mirror.status(), testNow(), kPeriod);
+    CHECK(silent.chainOk && !silent.masterOk);
+    CHECK(!stand.mirror.status().lastError.empty());
+    CHECK(stand.relayed.slotCount() == 3);
+}
+
+void checkMirrorStopsOnForgery()
+{
+    Stand stand;
+    grantOne(stand, "dave");
+    stand.mirror.pollOnce();
+    const Head good = stand.relayed.head();
+
+    Publisher impostor(Identity::generate());
+    Registry forged(stand.dir.path() / "forged.db", publicKeyOf(impostor.root));
+    for (const char* const name : {"erin", "ivan"}) {
+        gNow += kStep;
+        const std::uint64_t now = gNow;
+        const NameSlot slot = deriveSlot(AliasQuery{name});
+        impostor.step(forged, now, [&](Transition& t) {
+            t.addEntry(Entry{now, Grant{slot.slot, publicKeyOf(Holder().owner(slot.slot)),
+                priceOf(kFirstPrices, slot.slot.length), now + kYearSeconds, receipt()}});
+        });
+    }
+    RequestStats stats;
+    ReadApi forgedApi(forged, stats, testNow);
+    FakeProxy forgedProxy(forgedApi);
+    Mirror misled(stand.relayed, MasterLink{"127.0.0.1", forgedProxy.port, kMasterName}, kPeriod, testNow);
+    misled.pollOnce();
+    CHECK(misled.status().stuckAtSeq.has_value());
+    CHECK(!healthOf(misled.status(), testNow(), kPeriod).chainOk);
+    CHECK(stand.relayed.head() == good);
+
+    grantOne(stand, "frank");
+    misled.pollOnce();
+    CHECK(stand.relayed.head() == good);
+    stand.mirror.pollOnce();
+    CHECK(stand.relayed.head() == stand.published.head());
+}
+
+void checkReadApi()
+{
+    Stand stand;
+    grantOne(stand, "gina");
+    stand.mirror.pollOnce();
+    RequestStats stats;
+    ReadApi api(stand.relayed, stats, testNow);
+    http::Server server(http::Server::Options{});
+    api.mount(server);
+    const int port = server.start();
+
+    const auto get = [port](const std::string& target) {
+        http::ClientRequest request;
+        request.method = "GET";
+        request.target = target;
+        return http::request("127.0.0.1", port, request, http::ClientOptions{});
+    };
+    const http::ClientResponse head = get("/api/head");
+    CHECK(head.status == 200);
+    CHECK(decodeHead(decodeSignedHead(Bytes(head.body.begin(), head.body.end())).head) == stand.relayed.head());
+
+    const NameSlot gina = deriveSlot(AliasQuery{"gina"});
+    const http::ClientResponse slot = get("/api/slot/4/" + toHex(gina.slot.id));
+    CHECK(slot.status == 200);
+    const nlohmann::json answer = parseCanonicalCbor(Bytes(slot.body.begin(), slot.body.end()));
+    const Bytes leaf(answer.at("leaf").get_binary().begin(), answer.at("leaf").get_binary().end());
+    CHECK(sparseRootOf(gina.slot.id, sparseLeafHash(gina.slot.id, leaf), proofFromJson(answer.at("proof")))
+        == stand.relayed.head().stateRoot);
+
+    const NameSlot nobody = deriveSlot(AliasQuery{"nobody"});
+    const http::ClientResponse absent = get("/api/slot/6/" + toHex(nobody.slot.id));
+    const nlohmann::json none = parseCanonicalCbor(Bytes(absent.body.begin(), absent.body.end()));
+    CHECK(!none.contains("leaf"));
+    CHECK(sparseRootOf(nobody.slot.id, std::nullopt, proofFromJson(none.at("proof"))) == stand.relayed.head().stateRoot);
+
+    CHECK(get("/api/log?from=0&count=10").status == 200);
+    CHECK(get("/api/log?from=0&count=100000").status == 400);
+    CHECK(get("/api/slot/4/zz").status == 400);
+    CHECK(get("/api/update?since=999").status == 409);
+    CHECK(get("/api/nothing").status == 404);
+
+    const std::map<std::string, RequestStats::Count> counts = stats.counts(testNow());
+    CHECK(counts.at("head").total == 1);
+    CHECK(counts.at("slot").total == 3);
+    CHECK(counts.at("unknown").total == 1);
+    server.stop();
+}
+
+void checkStatusPage()
+{
+    Stand stand;
+    grantOne(stand, "hank");
+    stand.mirror.pollOnce();
+    const std::filesystem::path web = std::filesystem::path(BAZARISH_RELAY_WEB_DIR);
+    WebAssets assets(web);
+    RequestStats stats;
+    stats.note("slot", testNow());
+    StatusPage page(assets, stand.relayed, stand.mirror, stats, kPeriod, testNow);
+    const std::string html = page.render();
+    CHECK(html.find("Everything is in order") != std::string::npos);
+    CHECK(html.find("<!--") == std::string::npos);
+    CHECK(html.find("{{") == std::string::npos);
+    CHECK(html.find("<td>slot</td><td>1</td><td>1</td>") != std::string::npos);
+
+    const Identity key = Identity::generate();
+    const nlohmann::json view = parseCanonicalCbor(signView(key, stand.relayed.head(), stand.mirror.status(), testNow()));
+    const Bytes body(view.at("body").get_binary().begin(), view.at("body").get_binary().end());
+    CHECK(verifyBody(ownerKeyFromJson(view.at("key")), kViewDomain, body, signatureFromJson(view.at("sig"))));
+}
+
+}  // namespace
+
+int main()
+try {
+    checkMirrorFollows();
+    checkMirrorStopsOnForgery();
+    checkReadApi();
+    checkStatusPage();
+    return 0;
+} catch (...) {
+    return testutil::failed();
+}

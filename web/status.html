@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="refresh" content="60">
+<title>Relay - bazarish aliases</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="screen">
+  <header class="masthead">
+    <h1 class="masthead-title"><img class="wordmark" src="/logo.svg" alt="bazarish" width="404" height="76"></h1>
+    <p class="masthead-sub">Alias registry relay</p>
+  </header>
+  <main class="view">
+    <section class="panel">
+      <h2 class="panel-title">Status</h2>
+      <p class="verdict verdict-{{verdictClass}}">{{verdict}}</p>
+      <dl class="facts">
+        <dt>Chain</dt><dd class="{{chainClass}}">{{chain}}</dd>
+        <dt>Master</dt><dd class="{{masterClass}}">{{master}}</dd>
+        <dt>Last head</dt><dd>{{headSeq}}</dd>
+        <dt>Last head time</dt><dd>{{headTime}}</dd>
+        <dt>Log entries</dt><dd>{{logSize}}</dd>
+        <dt>Names</dt><dd>{{names}}</dd>
+        <dt>Account cells</dt><dd>{{cells}}</dd>
+      </dl>
+    </section>
+    <section class="panel">
+      <h2 class="panel-title">Requests</h2>
+      <table class="counts">
+        <thead><tr><th>Kind</th><th>Last hour</th><th>Since start</th></tr></thead>
+        <tbody>
+{{requests}}
+        </tbody>
+      </table>
+      <p class="note">Counted since {{since}}</p>
+    </section>
+  </main>
+  <footer class="colophon"><span>Read API: /api/</span>
+    <span><a href="https://bazarish.org">bazarish.org</a></span></footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "listen": {"host": "127.0.0.1", "port": 8460},
+  "proxy": {"host": "127.0.0.1", "port": 4444},
+  "stateDir": "/var/lib/bazarish-alias-relay",
+  "webDir": "/usr/share/bazarish-alias-relay/web",
+  "pollSeconds": 30,
+  "logLevel": "info"
+}
