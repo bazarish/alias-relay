@@ -37,6 +37,7 @@ Every answer is deterministic CBOR (RFC 8949 4.2.1).
 | `GET /api/slot/<L>/<slotId hex>` | `{head, proof, leaf?}`: the leaf and its proof against the head's state root |
 | `GET /api/cell/<cellId hex>` | `{head, proof, cell?}` |
 | `GET /api/update?since=<seq>` | everything added since that head |
+| `GET /api/keys` | every token key as the root signed it, with whether it is stopped |
 | `GET /api/view` | the relay's signed view: `{headSeq, headHash, time, stuck?}` |
 
 A slot with no leaf comes with a proof that it is absent.

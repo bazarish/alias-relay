@@ -3,6 +3,7 @@
 
 #include "bazarish/BlindRsa.hpp"
 #include "bazarish/Crypto.hpp"
+#include "bazarish/RegistryCbor.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -31,7 +32,7 @@ const char* const kSchema[] = {
     "CREATE INDEX IF NOT EXISTS cellsWritten ON cells(writtenAt)",
     "CREATE TABLE IF NOT EXISTS heads (seq INTEGER PRIMARY KEY, logSize INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value BLOB NOT NULL)",
-    "CREATE TABLE IF NOT EXISTS denom (keyId BLOB PRIMARY KEY, body BLOB NOT NULL, stopped INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS denom (keyId BLOB PRIMARY KEY, doc BLOB NOT NULL, stopped INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS rules (version INTEGER PRIMARY KEY, body BLOB NOT NULL)",
 };
 
@@ -116,11 +117,12 @@ void Registry::load()
         }
     }
     {
-        Statement statement(db_, "SELECT body, stopped FROM denom");
+        Statement statement(db_, "SELECT doc, stopped FROM denom");
         while (statement.step()) {
-            DenomKeyBody body = decodeDenomKeyBody(statement.blob(0));
+            const RootSigned doc = rootDocFromJson(parseCanonicalCbor(statement.blob(0)));
+            DenomKeyBody body = decodeDenomKeyBody(doc.body);
             const std::string id = keyOf(body.keyId);
-            denomKeys_[id] = DenomKeyState{std::move(body), statement.number(1) != 0};
+            denomKeys_[id] = DenomKeyState{std::move(body), statement.number(1) != 0, doc};
         }
     }
     {
@@ -245,6 +247,26 @@ SparseProof Registry::cellProof(const Bytes& cellId) const
     return cells_.prove(cellId);
 }
 
+ProvenItem Registry::provenSlot(const Bytes& slotId) const
+{
+    const std::shared_lock lock(mutex_);
+    const std::lock_guard treeLock(treeMutex_);
+    Statement statement(db_, "SELECT body FROM leaves WHERE slot = ?");
+    statement.bind(1, slotId);
+    return ProvenItem{signedHead_, slots_.prove(slotId),
+        statement.step() ? std::optional<Bytes>(statement.blob(0)) : std::nullopt};
+}
+
+ProvenItem Registry::provenCell(const Bytes& cellId) const
+{
+    const std::shared_lock lock(mutex_);
+    const std::lock_guard treeLock(treeMutex_);
+    Statement statement(db_, "SELECT body FROM cells WHERE cell = ?");
+    statement.bind(1, cellId);
+    return ProvenItem{signedHead_, cells_.prove(cellId),
+        statement.step() ? std::optional<Bytes>(statement.blob(0)) : std::nullopt};
+}
+
 std::size_t Registry::slotCount() const
 {
     const std::shared_lock lock(mutex_);
@@ -344,7 +366,7 @@ std::optional<Update> Registry::updateSince(const std::uint64_t headSeq) const
 void Registry::apply(const Update& update, const std::uint64_t now)
 {
     const Head next = decodeHead(update.head.head);
-    const std::unique_ptr<Transition> transition = std::make_unique<Transition>(*this, next.time, next.seq, now);
+    const std::unique_ptr<Transition> transition = std::make_unique<Transition>(*this, next.time, head().time, next.seq, now);
     if (update.fromLogSize != transition->previous().logSize) {
         throw Refused("the update does not start where this log ends");
     }
@@ -362,13 +384,13 @@ void Registry::apply(const Update& update, const std::uint64_t now)
 
 std::unique_ptr<Transition> Registry::begin(const std::uint64_t now, const std::uint64_t headSeq)
 {
-    return std::make_unique<Transition>(*this, now, headSeq, now);
+    return std::make_unique<Transition>(*this, now, now, headSeq, now);
 }
 
-Transition::Transition(
-    Registry& registry, const std::uint64_t time, const std::uint64_t headSeq, const std::uint64_t clock)
-    : registry_(registry), lock_(registry.mutex_), time_(time), clock_(clock), headSeq_(headSeq),
-      logSizeBefore_(registry.log_.size())
+Transition::Transition(Registry& registry, const std::uint64_t time, const std::uint64_t earliestChange,
+    const std::uint64_t headSeq, const std::uint64_t clock)
+    : registry_(registry), lock_(registry.mutex_), time_(time), earliestChange_(earliestChange), clock_(clock),
+      headSeq_(headSeq), logSizeBefore_(registry.log_.size())
 {
     if (headSeq_ <= registry_.head_.seq) {
         throw Refused("a head follows the last one");
@@ -582,7 +604,7 @@ void Transition::checkEntry(const Entry& entry, const std::uint64_t index)
             }
         }
         const std::string id = keyOf(body.keyId);
-        denomKeys_[id] = DenomKeyState{std::move(body), false};
+        denomKeys_[id] = DenomKeyState{std::move(body), false, denom->doc};
         return;
     }
     if (const auto* const stop = std::get_if<DenomStop>(&entry.body)) {
@@ -634,7 +656,7 @@ void Transition::putLeaf(const Leaf& next)
         throw Refused("a slot's seq never goes back");
     }
     const Term& term = *current->term;
-    const bool wasActive = term.expiresAt > time_;
+    const bool wasActive = term.expiresAt > earliestChange_;
     if (next.record != current->record) {
         if (!next.record.has_value()) {
             throw Refused("a record leaves only with its term");
@@ -847,9 +869,9 @@ void Transition::commit(const SignedHead& signedHead)
         statement.run();
     }
     for (const auto& [id, state] : denomKeys_) {
-        Statement statement(registry_.db_, "INSERT OR REPLACE INTO denom (keyId, body, stopped) VALUES (?, ?, ?)");
+        Statement statement(registry_.db_, "INSERT OR REPLACE INTO denom (keyId, doc, stopped) VALUES (?, ?, ?)");
         statement.bind(1, bytesOf(id));
-        statement.bind(2, encodeDenomKeyBody(state.body));
+        statement.bind(2, canonicalCbor(rootDocToJson(state.doc)));
         statement.bind(3, static_cast<std::uint64_t>(state.stopped ? 1 : 0));
         statement.run();
     }

@@ -29,9 +29,16 @@ public:
 struct DenomKeyState {
     DenomKeyBody body;
     bool stopped = false;
+    RootSigned doc;
 };
 
 class Transition;
+
+struct ProvenItem {
+    std::optional<SignedHead> head;
+    SparseProof proof;
+    std::optional<Bytes> item;
+};
 
 class Registry {
 public:
@@ -50,6 +57,8 @@ public:
     SparseProof slotProof(const Bytes& slotId) const;
     std::optional<Bytes> cellBytes(const Bytes& cellId) const;
     SparseProof cellProof(const Bytes& cellId) const;
+    ProvenItem provenSlot(const Bytes& slotId) const;
+    ProvenItem provenCell(const Bytes& cellId) const;
     std::size_t slotCount() const;
     std::size_t cellCount() const;
     std::vector<DenomKeyState> denomKeys() const;
@@ -86,8 +95,8 @@ private:
 
 class Transition {
 public:
-    // `time` is the coming head's time, which every rule is judged at; `clock` is this node's.
-    Transition(Registry& registry, std::uint64_t time, std::uint64_t headSeq, std::uint64_t clock);
+    Transition(Registry& registry, std::uint64_t time, std::uint64_t earliestChange, std::uint64_t headSeq,
+        std::uint64_t clock);
     ~Transition();
     Transition(const Transition&) = delete;
     Transition& operator=(const Transition&) = delete;
@@ -118,6 +127,7 @@ private:
     Registry& registry_;
     std::unique_lock<std::shared_mutex> lock_;
     std::uint64_t time_;
+    std::uint64_t earliestChange_;
     std::uint64_t clock_;
     std::uint64_t headSeq_;
     std::uint64_t logSizeBefore_;

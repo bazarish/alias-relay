@@ -33,7 +33,5 @@ private:
     View view_;
 };
 
-nlohmann::json proofJson(const SparseProof& proof);
-SparseProof proofFromJson(const nlohmann::json& value);
 
 }  // namespace bazarish::registry

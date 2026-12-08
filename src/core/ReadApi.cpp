@@ -69,27 +69,6 @@ nlohmann::json hashList(const std::vector<Bytes>& hashes)
 
 }  // namespace
 
-nlohmann::json proofJson(const SparseProof& proof)
-{
-    return {{"empty", binary(proof.empty)}, {"siblings", hashList(proof.siblings)}};
-}
-
-SparseProof proofFromJson(const nlohmann::json& value)
-{
-    requireMap(value, {"empty", "siblings"});
-    SparseProof proof{binaryOf(value, "empty", kSparseKeyBytes), {}};
-    const nlohmann::json& siblings = value.at("siblings");
-    if (!siblings.is_array() || siblings.size() > kSparseDepth) {
-        throw std::invalid_argument("registry: a proof has at most one sibling a level");
-    }
-    for (const nlohmann::json& sibling : siblings) {
-        if (!sibling.is_binary() || sibling.get_binary().size() != kDigestBytes) {
-            throw std::invalid_argument("registry: a sibling is a hash");
-        }
-        proof.siblings.emplace_back(sibling.get_binary().begin(), sibling.get_binary().end());
-    }
-    return proof;
-}
 
 ReadApi::ReadApi(Registry& registry, RequestStats& stats, Clock clock, View view)
     : registry_(registry), stats_(stats), clock_(std::move(clock)), view_(std::move(view))
@@ -156,27 +135,17 @@ http::Response ReadApi::route(const http::Request& request, std::string& kind)
         return cbor(canonicalCbor(
             hashList(registry_.inclusion(numberParam(request, "index"), numberParam(request, "size")))));
     }
-    if (kind == "slot") {
-        const Bytes slot = idParam(tail.substr(tail.find('/') == std::string::npos ? 0 : tail.find('/') + 1));
-        const std::optional<SignedHead> head = registry_.signedHead();
-        if (!head.has_value()) {
+    if (kind == "slot" || kind == "cell") {
+        const std::size_t slash = tail.find('/');
+        const Bytes id = idParam(kind == "slot" && slash != std::string::npos ? tail.substr(slash + 1) : tail);
+        const ProvenItem proven = kind == "slot" ? registry_.provenSlot(id) : registry_.provenCell(id);
+        if (!proven.head.has_value()) {
             return plain(kUnavailable, "no head yet");
         }
-        nlohmann::json answer = {{"head", binary(encodeSignedHead(*head))}, {"proof", proofJson(registry_.slotProof(slot))}};
-        if (const std::optional<Bytes> leaf = registry_.leafBytes(slot); leaf.has_value()) {
-            answer["leaf"] = binary(*leaf);
-        }
-        return cbor(canonicalCbor(answer));
-    }
-    if (kind == "cell") {
-        const Bytes cell = idParam(tail);
-        const std::optional<SignedHead> head = registry_.signedHead();
-        if (!head.has_value()) {
-            return plain(kUnavailable, "no head yet");
-        }
-        nlohmann::json answer = {{"head", binary(encodeSignedHead(*head))}, {"proof", proofJson(registry_.cellProof(cell))}};
-        if (const std::optional<Bytes> body = registry_.cellBytes(cell); body.has_value()) {
-            answer["cell"] = binary(*body);
+        nlohmann::json answer
+            = {{"head", binary(encodeSignedHead(*proven.head))}, {"proof", proofJson(proven.proof)}};
+        if (proven.item.has_value()) {
+            answer[kind == "slot" ? "leaf" : "cell"] = binary(*proven.item);
         }
         return cbor(canonicalCbor(answer));
     }
@@ -190,6 +159,13 @@ http::Response ReadApi::route(const http::Request& request, std::string& kind)
             return plain(kConflict, "that head is not one of this node's");
         }
         return cbor(encodeUpdate(*update));
+    }
+    if (kind == "keys" && tail.empty()) {
+        nlohmann::json keys = nlohmann::json::array();
+        for (const DenomKeyState& key : registry_.denomKeys()) {
+            keys.push_back({{"doc", rootDocToJson(key.doc)}, {"stopped", key.stopped}});
+        }
+        return cbor(canonicalCbor(keys));
     }
     if (kind == "view" && tail.empty() && view_) {
         const std::optional<Bytes> view = view_();
