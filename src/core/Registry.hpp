@@ -2,7 +2,7 @@
 #pragma once
 
 #include "Db.hpp"
-#include "Types.hpp"
+#include "bazarish/RegistryTypes.hpp"
 
 #include "bazarish/MerkleLog.hpp"
 #include "bazarish/SparseMerkle.hpp"
@@ -106,6 +106,7 @@ public:
     void putCell(const Cell& cell);
 
     Head draft(std::uint64_t epoch, std::uint64_t time, std::vector<TokenCount> tokens);
+    Update update(const SignedHead& head) const;
     void commit(const SignedHead& head);
 
 private:

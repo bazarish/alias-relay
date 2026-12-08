@@ -800,6 +800,18 @@ void Transition::checkHead(const SignedHead& signedHead, const Head& head) const
     }
 }
 
+Update Transition::update(const SignedHead& head) const
+{
+    Update result{head, logSizeBefore_, entries_, {}, {}};
+    for (const auto& [id, leaf] : leaves_) {
+        result.leaves.push_back(encodeLeaf(leaf));
+    }
+    for (const auto& [id, cell] : cells_) {
+        result.cells.push_back(encodeCell(cell));
+    }
+    return result;
+}
+
 void Transition::commit(const SignedHead& signedHead)
 {
     const Head head = decodeHead(signedHead.head);

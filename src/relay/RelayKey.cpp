@@ -1,7 +1,7 @@
 // Bazarish project (c) 2026
 #include "RelayKey.hpp"
-#include "Codec.hpp"
-#include "Types.hpp"
+#include "bazarish/RegistryCodec.hpp"
+#include "bazarish/RegistryTypes.hpp"
 
 #include "bazarish/PrivateFile.hpp"
 #include "bazarish/RegistryCbor.hpp"

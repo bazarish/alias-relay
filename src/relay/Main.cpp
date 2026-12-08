@@ -1,6 +1,5 @@
 // Bazarish project (c) 2026
-#include "Anchors.hpp"
-#include "MasterAddress.hpp"
+#include "bazarish/RegistryAnchors.hpp"
 #include "Mirror.hpp"
 #include "ReadApi.hpp"
 #include "RelayKey.hpp"

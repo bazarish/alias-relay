@@ -1,6 +1,6 @@
 // Bazarish project (c) 2026
 #include "ReadApi.hpp"
-#include "Codec.hpp"
+#include "bazarish/RegistryCodec.hpp"
 
 #include "bazarish/RegistryCbor.hpp"
 

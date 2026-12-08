@@ -21,14 +21,10 @@ find_library(SQLCIPHER_LIBRARY NAMES sqlcipher REQUIRED)
 find_path(SQLCIPHER_INCLUDE_DIR NAMES sqlcipher/sqlite3.h REQUIRED)
 
 add_library(bazarish_registry_core STATIC
-    src/core/Anchors.cpp
-    src/core/Codec.cpp
     src/core/Db.cpp
     src/core/ReadApi.cpp
     src/core/Registry.cpp
     src/core/RequestStats.cpp
-    src/core/Rules.cpp
-    src/core/Types.cpp
 )
 target_include_directories(bazarish_registry_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 target_include_directories(bazarish_registry_core PRIVATE ${SQLCIPHER_INCLUDE_DIR})
