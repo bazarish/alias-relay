@@ -13,6 +13,7 @@ if(NOT TARGET bazarish_common)
         message(FATAL_ERROR "no common library at ${BAZARISH_COMMON_DIR}"
             " - run: git submodule update --init --recursive")
     endif()
+    set(BAZARISH_WITH_CLIENT OFF CACHE BOOL "Build the client core library")
     add_subdirectory(${BAZARISH_COMMON_DIR} bazarish-common)
 endif()
 
