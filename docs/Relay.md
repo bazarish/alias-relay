@@ -42,6 +42,13 @@ Every answer is deterministic CBOR (RFC 8949 4.2.1).
 
 A slot with no leaf comes with a proof that it is absent.
 
+## Web face
+
+`GET /` shows whether the chain checks out, whether the master answers, the
+last head, the number of active names and cells, and the requests served.
+`GET /log?before=<index>` lists the log newest first, fifty entries a page:
+index, time, kind, the slot hash or token key id, and the term or value.
+
 ## Files
 
 - `/etc/bazarish-alias-relay/relay.json` - `listen`, `proxy` (the router's HTTP

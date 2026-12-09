@@ -6,7 +6,10 @@ log, the state and the account cells, and serves them to clients. It has no
 accounts, no admin face and no keys but its own; it holds no money.
 
 - `GET /` - the relay's status: whether the chain checks out, whether the master
-  answers, the time of the last head and how many requests the relay served.
+  answers, the time of the last head, how many names are active and how many
+  requests the relay served.
+- `GET /log` - the registry log, newest first, fifty entries a page; a slot is
+  shown by its hash.
 - `GET /api/...` - the read API clients use (`docs/Relay.md`).
 
 The relay listens on 127.0.0.1 only. An I2P router run by the operator carries

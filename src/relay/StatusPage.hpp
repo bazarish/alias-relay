@@ -33,6 +33,7 @@ public:
         std::chrono::seconds period, Clock clock);
     void mount(http::Server& server);
     std::string render();
+    std::string renderLog(const std::string& before);
 
 private:
     WebAssets& assets_;
@@ -45,5 +46,7 @@ private:
 };
 
 std::string utcText(std::uint64_t unixSeconds);
+
+inline constexpr std::uint64_t kLogPageEntries = 50;
 
 }  // namespace bazarish::registry

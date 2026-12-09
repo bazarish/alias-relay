@@ -17,6 +17,10 @@
   </header>
   <main class="view">
     <section class="panel">
+      <h2 class="panel-title">About</h2>
+      <p class="note">This relay mirrors the bazarish alias registry and checks every head the master signs. The registry keeps no names: a name becomes a hash, and only someone who knows it finds its record. Clients read names here and check each answer against the registry's signature.</p>
+    </section>
+    <section class="panel">
       <h2 class="panel-title">Status</h2>
       <p class="verdict verdict-{{verdictClass}}">{{verdict}}</p>
       <dl class="facts">
@@ -25,7 +29,7 @@
         <dt>Last head</dt><dd>{{headSeq}}</dd>
         <dt>Last head time</dt><dd>{{headTime}}</dd>
         <dt>Log entries</dt><dd>{{logSize}}</dd>
-        <dt>Names</dt><dd>{{names}}</dd>
+        <dt>Active names</dt><dd>{{names}}</dd>
         <dt>Account cells</dt><dd>{{cells}}</dd>
       </dl>
     </section>
@@ -40,7 +44,7 @@
       <p class="note">Counted since {{since}}</p>
     </section>
   </main>
-  <footer class="colophon"><span>Read API: /api/</span>
+  <footer class="colophon"><span><a href="/log">Log</a></span><span>Read API: /api/</span>
     <span><a href="https://bazarish.org">bazarish.org</a></span></footer>
 </div>
 </body>

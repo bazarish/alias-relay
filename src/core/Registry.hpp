@@ -60,6 +60,7 @@ public:
     ProvenItem provenSlot(const Bytes& slotId) const;
     ProvenItem provenCell(const Bytes& cellId) const;
     std::size_t slotCount() const;
+    std::size_t activeSlotCount(std::uint64_t now) const;
     std::size_t cellCount() const;
     std::vector<DenomKeyState> denomKeys() const;
     PriceTable pricesAt(std::uint64_t headSeq) const;

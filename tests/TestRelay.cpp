@@ -204,6 +204,15 @@ void checkStatusPage()
     CHECK(html.find("<!--") == std::string::npos);
     CHECK(html.find("{{") == std::string::npos);
     CHECK(html.find("<td>slot</td><td>1</td><td>1</td>") != std::string::npos);
+    CHECK(html.find("<dt>Active names</dt><dd>1</dd>") != std::string::npos);
+
+    const std::string log = page.renderLog("");
+    CHECK(log.find("<td>grant</td>") != std::string::npos);
+    CHECK(log.find("hank") == std::string::npos);
+    CHECK(log.find("{{") == std::string::npos);
+    CHECK(log.find("<!--") == std::string::npos);
+    CHECK(page.renderLog("junk") == log);
+    CHECK(page.renderLog("0").find("<td colspan=\"5\">empty</td>") != std::string::npos);
 
     const Identity key = Identity::generate();
     const nlohmann::json view = parseCanonicalCbor(signView(key, stand.relayed.head(), stand.mirror.status(), testNow()));

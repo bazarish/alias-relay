@@ -273,6 +273,19 @@ std::size_t Registry::slotCount() const
     return slots_.size();
 }
 
+std::size_t Registry::activeSlotCount(const std::uint64_t now) const
+{
+    const std::shared_lock lock(mutex_);
+    Statement statement(db_, "SELECT body FROM leaves");
+    std::size_t active = 0;
+    while (statement.step()) {
+        if (slotState(decodeLeaf(statement.blob(0)), now) == SlotState::eActive) {
+            ++active;
+        }
+    }
+    return active;
+}
+
 std::size_t Registry::cellCount() const
 {
     const std::shared_lock lock(mutex_);

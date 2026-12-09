@@ -17,6 +17,7 @@ if(NOT TARGET bazarish_common)
 endif()
 
 find_package(Threads REQUIRED)
+find_package(OpenSSL REQUIRED)
 find_library(SQLCIPHER_LIBRARY NAMES sqlcipher REQUIRED)
 find_path(SQLCIPHER_INCLUDE_DIR NAMES sqlcipher/sqlite3.h REQUIRED)
 
@@ -28,7 +29,7 @@ add_library(bazarish_registry_core STATIC
 )
 target_include_directories(bazarish_registry_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 target_include_directories(bazarish_registry_core PRIVATE ${SQLCIPHER_INCLUDE_DIR})
-target_link_libraries(bazarish_registry_core PUBLIC Bazarish::Common Threads::Threads ${SQLCIPHER_LIBRARY})
+target_link_libraries(bazarish_registry_core PUBLIC Bazarish::Common Threads::Threads ${SQLCIPHER_LIBRARY} OpenSSL::Crypto)
 target_compile_options(bazarish_registry_core PRIVATE -Wall -Wextra -Werror)
 
 if(PROJECT_IS_TOP_LEVEL)

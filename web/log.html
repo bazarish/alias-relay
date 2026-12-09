@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Log - bazarish aliases</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="screen">
+  <header class="masthead">
+    <h1 class="masthead-title"><a href="/"><img class="wordmark" src="/logo.svg" alt="bazarish" width="404" height="76"></a></h1>
+    <p class="masthead-sub">Alias registry log</p>
+  </header>
+  <main class="view">
+    <section class="panel">
+      <h2 class="panel-title">Entries</h2>
+      <p class="note">{{logSize}} entries. A slot is shown by its hash, never by its name.</p>
+      <div class="wide">
+      <table class="counts log">
+        <thead><tr><th>#</th><th>Time</th><th>Kind</th><th>Subject</th><th>Detail</th></tr></thead>
+        <tbody>
+{{rows}}
+        </tbody>
+      </table>
+      </div>
+      <p class="note">{{older}}</p>
+    </section>
+  </main>
+  <footer class="colophon"><span><a href="/">Status</a></span><span>Read API: /api/</span>
+    <span><a href="https://bazarish.org">bazarish.org</a></span></footer>
+</div>
+</body>
+</html>
