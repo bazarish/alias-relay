@@ -54,8 +54,7 @@ public:
         const Head base = registry.head();
         const std::unique_ptr<Transition> transition = registry.begin(now, base.seq + 1);
         fill(*transition);
-        const std::vector<TokenCount> counts = tokens.empty() ? base.tokens : tokens;
-        const SignedHead head = sign(transition->draft(epoch, now, counts));
+        const SignedHead head = sign(transition->draft(epoch, now));
         transition->commit(head);
         return head;
     }
@@ -65,7 +64,6 @@ public:
     Key channel = Key::generateSealing();
     RootSigned cert;
     std::uint64_t epoch = 0;
-    std::vector<TokenCount> tokens;
 };
 
 inline Bytes receipt()

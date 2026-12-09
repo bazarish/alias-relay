@@ -41,7 +41,7 @@ constexpr char kHeadMeta[] = "head";
 Head genesis()
 {
     MerkleLog empty;
-    return Head{kFirstRulesVersion, 0, 0, 0, 0, empty.root(0), SparseTree().root(), SparseTree().root(), {}};
+    return Head{kFirstRulesVersion, 0, 0, 0, 0, empty.root(0), SparseTree().root(), SparseTree().root()};
 }
 
 RulesBody firstRules()
@@ -765,12 +765,12 @@ void Transition::computeRoots(const std::uint64_t time)
     rootsTime_ = time;
 }
 
-Head Transition::draft(const std::uint64_t epoch, const std::uint64_t time, std::vector<TokenCount> tokens)
+Head Transition::draft(const std::uint64_t epoch, const std::uint64_t time)
 {
     computeRoots(time);
     return Head{rulesInForce(registry_.rules_, rules_, headSeq_, firstRules()).version, epoch, headSeq_, time,
         registry_.log_.size(), registry_.log_.root(registry_.log_.size()), registry_.slots_.root(),
-        registry_.cells_.root(), std::move(tokens)};
+        registry_.cells_.root()};
 }
 
 void Transition::checkHead(const SignedHead& signedHead, const Head& head) const
@@ -817,21 +817,6 @@ void Transition::checkHead(const SignedHead& signedHead, const Head& head) const
     }
     if (head.cellRoot != registry_.cells_.root()) {
         throw Refused("the cells do not match the head");
-    }
-    for (std::size_t i = 0; i < head.tokens.size(); ++i) {
-        if (i > 0 && !(keyOf(head.tokens[i - 1].keyId) < keyOf(head.tokens[i].keyId))) {
-            throw Refused("token counts are listed once each, in key order");
-        }
-        if (!denomKey(head.tokens[i].keyId).has_value()) {
-            throw Refused("a token count for a key the log does not hold");
-        }
-    }
-    for (const TokenCount& before : last.tokens) {
-        const auto after = std::find_if(head.tokens.begin(), head.tokens.end(),
-            [&before](const TokenCount& count) { return count.keyId == before.keyId; });
-        if (after == head.tokens.end() || after->issued < before.issued || after->spent < before.spent) {
-            throw Refused("token counts never go back");
-        }
     }
 }
 

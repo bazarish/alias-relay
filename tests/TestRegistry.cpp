@@ -374,16 +374,10 @@ void checkTokenKeys()
         t.addEntry(Entry{now, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(overlap))}});
     }));
 
-    pair.master.tokens = {TokenCount{body.keyId, 3, 1}};
     pair.master.step(pair.published, now, [&](Transition& t) {
         t.addEntry(Entry{now, grantOf(deriveSlot(AliasQuery{"hank"}), Holder().owner(deriveSlot(AliasQuery{"hank"}).slot), 1, now)});
     });
     now += kHour;
-    pair.master.tokens = {TokenCount{body.keyId, 2, 1}};
-    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
-        t.addEntry(Entry{now, grantOf(deriveSlot(AliasQuery{"ivan"}), Holder().owner(deriveSlot(AliasQuery{"ivan"}).slot), 1, now)});
-    }));
-    pair.master.tokens = {TokenCount{body.keyId, 3, 1}};
     pair.master.step(pair.published, now, [&](Transition& t) {
         t.addEntry(Entry{now, DenomStop{pair.master.rootDoc(kDenomStopDomain, encodeDenomStopBody(body.keyId))}});
     });

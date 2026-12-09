@@ -115,7 +115,7 @@ public:
     void putLeaf(const Leaf& leaf);
     void putCell(const Cell& cell);
 
-    Head draft(std::uint64_t epoch, std::uint64_t time, std::vector<TokenCount> tokens);
+    Head draft(std::uint64_t epoch, std::uint64_t time);
     Update update(const SignedHead& head) const;
     void commit(const SignedHead& head);
 
