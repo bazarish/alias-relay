@@ -74,6 +74,7 @@ and the term or value.
   |---|---|
   | `listen` | `127.0.0.1:8460` |
   | `proxy` | `127.0.0.1:4444`, the router's HTTP proxy |
+  | `masterAddress` | the master's public address, built in; a relay the master's operator agreed with takes the sync address the operator gave it |
   | `stateDir` | `/var/lib/bazarish-alias-relay` |
   | `webDir` | `/usr/share/bazarish-alias-relay/web` |
   | `pollSeconds` | 30, at least 5 |

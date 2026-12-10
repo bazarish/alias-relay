@@ -7,6 +7,7 @@
 
 #include "bazarish/ConfigFile.hpp"
 #include "bazarish/HttpServer.hpp"
+#include "bazarish/I2pAddress.hpp"
 #include "bazarish/Log.hpp"
 #include "bazarish/WebAssets.hpp"
 
@@ -75,6 +76,11 @@ try {
         std::fprintf(stderr, "config: pollSeconds is at least %lld\n", static_cast<long long>(kMinPollSeconds));
         return kUsageError;
     }
+    const std::string masterAddress = config.text("masterAddress", kMasterAddress);
+    if (!isB32I2pHost(masterAddress)) {
+        std::fprintf(stderr, "config: masterAddress is a .b32.i2p host\n");
+        return kUsageError;
+    }
     const fs::path stateDir(config.text("stateDir", kDefaultStateDir));
     const fs::path webDir(config.text("webDir", kDefaultWebDir));
     fs::create_directories(stateDir);
@@ -83,7 +89,7 @@ try {
     const Identity relayKey = loadOrMakeRelayKey(stateDir / "relay.key");
     RequestStats stats;
     const std::chrono::seconds period(pollSeconds);
-    Mirror mirror(registry, MasterLink{proxy.host, proxy.port, kMasterAddress}, period, unixNow);
+    Mirror mirror(registry, MasterLink{proxy.host, proxy.port, masterAddress}, period, unixNow);
     WebAssets assets(webDir);
 
     http::Server::Options options;
@@ -101,7 +107,7 @@ try {
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
     const int port = server.start();
-    log::info("relay: serving on {}:{}, head {}, master {}", listen.host, port, registry.head().seq, kMasterAddress);
+    log::info("relay: serving on {}:{}, head {}, master {}", listen.host, port, registry.head().seq, masterAddress);
     mirror.start();
     while (!gStop) {
         std::this_thread::sleep_for(kSignalPoll);
