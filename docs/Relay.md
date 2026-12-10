@@ -9,20 +9,29 @@ otherwise keeps serving its last head and reports itself stopped:
 
 - the head key is certified by the registry root for the head's time, and the
   head is signed by it;
-- the master's epoch does not go back, the head's seq follows the relay's, its
-  time moves forward and is not more than five minutes ahead of the relay's clock;
+- the update starts at the end of the relay's log;
+- the master's epoch does not go back, the head's seq is greater than the
+  relay's, its time moves forward and is not more than five minutes ahead of the
+  relay's clock;
 - the head names the rules in force;
 - each new log entry obeys the rules: a grant takes a free slot at the price in
   force for one or two whole years, a renewal extends an active or frozen slot,
   a transfer carries the owner's offer for the current term and the new owner's
-  acceptance, token keys and rules are signed by the root, and no two keys issue
-  one denomination at once;
-- each changed leaf keeps the term the log gives it, its records are signed by
-  the owner with a seq that only grows, its offers are the owner's;
-- each changed cell is signed by the key it is named after, and its seq grows;
+  acceptance at the price in force, token keys and rules are signed by the
+  root, and no two keys issue one denomination at once;
+- each entry's time and each changed cell's write time lie within the span
+  from the relay's head to the new one;
+- each changed leaf keeps the term the log gives it, its records have one size
+  and are signed by the owner with a seq that only grows, its offers are the
+  owner's;
+- each changed cell has one size, is signed by the key it is named after, and
+  its seq grows;
 - cells not written for three years are gone;
 - the log root, the state root and the cell root equal the ones the relay
-  computes, and token counts never go back.
+  computes.
+
+A head of an earlier master epoch is refused like any other failed check, and
+the relay stops on it.
 
 ## Read API
 
@@ -31,27 +40,43 @@ Every answer is deterministic CBOR (RFC 8949 4.2.1).
 | Request | Answer |
 |---|---|
 | `GET /api/head` | the signed head |
-| `GET /api/log?from=&count=` | up to 256 log entries |
+| `GET /api/log?from=&count=` | 1 to 256 log entries |
 | `GET /api/consistency?from=&to=` | an RFC 9162 consistency proof between two log sizes |
 | `GET /api/inclusion?index=&size=` | an RFC 9162 inclusion proof |
 | `GET /api/slot/<L>/<slotId hex>` | `{head, proof, leaf?}`: the leaf and its proof against the head's state root |
 | `GET /api/cell/<cellId hex>` | `{head, proof, cell?}` |
-| `GET /api/update?since=<seq>` | everything added since that head |
+| `GET /api/update?since=<seq>` | everything added since that head; 204 if it is the current one |
 | `GET /api/keys` | every token key as the root signed it, with whether it is stopped |
-| `GET /api/view` | the relay's signed view: `{headSeq, headHash, time, stuck?}` |
+| `GET /api/view` | the relay's signed view: `{body, key, sig}` |
 
-A slot with no leaf comes with a proof that it is absent.
+The view's `body` is `{v, headSeq, headHash, time, stuck?: {headSeq, reason}}`,
+signed by the relay's key under `key`.
+
+A slot with no leaf comes with a proof that it is absent. A slot is read by its
+length and id together: the state is keyed by both.
+
+Malformed requests get 400, an unknown path 404, an update from a head the
+relay does not have 409, and any request before the first head 503.
 
 ## Web face
 
 `GET /` shows whether the chain checks out, whether the master answers, the
 last head, the number of active names and cells, and the requests served.
 `GET /log?before=<index>` lists the log newest first, fifty entries a page:
-index, time, kind, the slot hash or token key id, and the term or value.
+index, time, kind, the first 8 bytes of the slot hash or token key id in hex,
+and the term or value.
 
 ## Files
 
-- `/etc/bazarish-alias-relay/relay.json` - `listen`, `proxy` (the router's HTTP
-  proxy), `stateDir`, `webDir`, `pollSeconds`, `logLevel`.
+- `/etc/bazarish-alias-relay/relay.json` - every key is optional:
+
+  | Key | Default |
+  |---|---|
+  | `listen` | `127.0.0.1:8460` |
+  | `proxy` | `127.0.0.1:4444`, the router's HTTP proxy |
+  | `stateDir` | `/var/lib/bazarish-alias-relay` |
+  | `webDir` | `/usr/share/bazarish-alias-relay/web` |
+  | `pollSeconds` | 30, at least 5 |
+  | `logLevel` | `info` |
 - `/var/lib/bazarish-alias-relay/registry.db` - the mirrored registry.
 - `/var/lib/bazarish-alias-relay/relay.key` - the key the relay signs its view with.

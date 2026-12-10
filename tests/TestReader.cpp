@@ -95,7 +95,7 @@ void checkResolve()
 
     now += kHour;
     net.master.step(master.registry, now, [&](Transition& t) {
-        Leaf leaf = *t.leaf(name.slot.id);
+        Leaf leaf = *t.leaf(name.slot);
         leaf.record = makeRecord(name, owner, 1, descriptorText());
         leaf.lastSeq = 1;
         t.putLeaf(leaf);
@@ -122,7 +122,7 @@ void checkResolve()
 
     CHECK_THROWS(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(Identity::generate()), now));
 
-    const std::uint64_t expiry = decodeLeaf(*master.registry.leafBytes(name.slot.id)).term->expiresAt;
+    const std::uint64_t expiry = decodeLeaf(*master.registry.leafBytes(name.slot)).term->expiresAt;
     now = expiry + kHour;
     net.master.step(master.registry, now, [](Transition&) {});
     net.sync(relay, master, now);

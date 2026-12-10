@@ -40,6 +40,22 @@ Bytes idParam(const std::string& hex)
     return id;
 }
 
+SlotRef slotParam(const std::string& path)
+{
+    const std::size_t slash = path.find('/');
+    if (slash == std::string::npos) {
+        throw std::invalid_argument("a slot is read as <length>/<id>");
+    }
+    const std::string lengthText = path.substr(0, slash);
+    std::size_t length = 0;
+    const auto [end, error] = std::from_chars(lengthText.data(), lengthText.data() + lengthText.size(), length);
+    if (lengthText.empty() || error != std::errc() || end != lengthText.data() + lengthText.size()
+        || length < kAliasMinLength || length > kAliasMaxLength) {
+        throw std::invalid_argument("a slot's length is out of range");
+    }
+    return SlotRef{static_cast<std::uint8_t>(length), idParam(path.substr(slash + 1))};
+}
+
 http::Response cbor(const Bytes& body)
 {
     http::Response response;
@@ -136,9 +152,8 @@ http::Response ReadApi::route(const http::Request& request, std::string& kind)
             hashList(registry_.inclusion(numberParam(request, "index"), numberParam(request, "size")))));
     }
     if (kind == "slot" || kind == "cell") {
-        const std::size_t slash = tail.find('/');
-        const Bytes id = idParam(kind == "slot" && slash != std::string::npos ? tail.substr(slash + 1) : tail);
-        const ProvenItem proven = kind == "slot" ? registry_.provenSlot(id) : registry_.provenCell(id);
+        const ProvenItem proven
+            = kind == "slot" ? registry_.provenSlot(slotParam(tail)) : registry_.provenCell(idParam(tail));
         if (!proven.head.has_value()) {
             return plain(kUnavailable, "no head yet");
         }

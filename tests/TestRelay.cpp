@@ -167,24 +167,27 @@ void checkReadApi()
     CHECK(slot.status == 200);
     const nlohmann::json answer = parseCanonicalCbor(Bytes(slot.body.begin(), slot.body.end()));
     const Bytes leaf(answer.at("leaf").get_binary().begin(), answer.at("leaf").get_binary().end());
-    CHECK(sparseRootOf(gina.slot.id, sparseLeafHash(gina.slot.id, leaf), proofFromJson(answer.at("proof")))
+    CHECK(sparseRootOf(slotKey(gina.slot), sparseLeafHash(slotKey(gina.slot), leaf), proofFromJson(answer.at("proof")))
         == stand.relayed.head().stateRoot);
 
     const NameSlot nobody = deriveSlot(AliasQuery{"nobody"});
     const http::ClientResponse absent = get("/api/slot/6/" + toHex(nobody.slot.id));
     const nlohmann::json none = parseCanonicalCbor(Bytes(absent.body.begin(), absent.body.end()));
     CHECK(!none.contains("leaf"));
-    CHECK(sparseRootOf(nobody.slot.id, std::nullopt, proofFromJson(none.at("proof"))) == stand.relayed.head().stateRoot);
+    CHECK(sparseRootOf(slotKey(nobody.slot), std::nullopt, proofFromJson(none.at("proof"))) == stand.relayed.head().stateRoot);
 
     CHECK(get("/api/log?from=0&count=10").status == 200);
     CHECK(get("/api/log?from=0&count=100000").status == 400);
     CHECK(get("/api/slot/4/zz").status == 400);
+    CHECK(get("/api/slot/" + toHex(gina.slot.id)).status == 400);
+    CHECK(get("/api/slot/0/" + toHex(gina.slot.id)).status == 400);
+    CHECK(get("/api/slot/17/" + toHex(gina.slot.id)).status == 400);
     CHECK(get("/api/update?since=999").status == 409);
     CHECK(get("/api/nothing").status == 404);
 
     const std::map<std::string, RequestStats::Count> counts = stats.counts(testNow());
     CHECK(counts.at("head").total == 1);
-    CHECK(counts.at("slot").total == 3);
+    CHECK(counts.at("slot").total == 6);
     CHECK(counts.at("unknown").total == 1);
     server.stop();
 }

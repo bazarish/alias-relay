@@ -12,7 +12,7 @@ accounts, no admin face and no keys but its own; it holds no money.
   shown by its hash.
 - `GET /api/...` - the read API clients use (`docs/Relay.md`).
 
-The relay listens on 127.0.0.1 only. An I2P router run by the operator carries
+The relay listens on 127.0.0.1 by default. An I2P router run by the operator carries
 it: a server tunnel brings clients in, and the router's HTTP proxy takes the
 relay to the master, whose address is built in.
 
@@ -26,7 +26,7 @@ ctest --test-dir build -j4
 ```
 
 Needs a C++20 compiler, OpenSSL 3.5 or later, Boost and SQLCipher
-(`libsqlcipher-dev`).
+(`libsqlcipher-dev`). The package build also needs Ninja and `dpkg-dev`.
 
 ## Debian package
 

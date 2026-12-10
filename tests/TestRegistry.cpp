@@ -48,14 +48,14 @@ void checkGrantAndMirror()
     pair.sync(now);
 
     const Head head = pair.mirror.head();
-    const std::optional<Bytes> leaf = pair.mirror.leafBytes(name.slot.id);
+    const std::optional<Bytes> leaf = pair.mirror.leafBytes(name.slot);
     CHECK(leaf.has_value());
-    CHECK(sparseRootOf(name.slot.id, sparseLeafHash(name.slot.id, *leaf), pair.mirror.slotProof(name.slot.id))
+    CHECK(sparseRootOf(slotKey(name.slot), sparseLeafHash(slotKey(name.slot), *leaf), pair.mirror.slotProof(name.slot))
         == head.stateRoot);
     CHECK(decodeLeaf(*leaf).term->owner == publicKeyOf(owner));
 
     const NameSlot absent = deriveSlot(AliasQuery{"nobody"});
-    CHECK(sparseRootOf(absent.slot.id, std::nullopt, pair.mirror.slotProof(absent.slot.id)) == head.stateRoot);
+    CHECK(sparseRootOf(slotKey(absent.slot), std::nullopt, pair.mirror.slotProof(absent.slot)) == head.stateRoot);
 
     now += kHour;
     CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
@@ -78,6 +78,19 @@ void checkGrantAndMirror()
     }));
     CHECK(pair.published.head() == head);
     CHECK(sameState(pair.published, pair.mirror));
+
+    const NameSlot bob = deriveSlot(AliasQuery{"bob"});
+    const NameSlot squatted{SlotRef{static_cast<std::uint8_t>(kAliasMaxLength), bob.slot.id}, SecretBytes()};
+    const Identity squatter = Holder().owner(squatted.slot);
+    const Identity bobOwner = alice.owner(bob.slot);
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, grantOf(squatted, squatter, 1, now)});
+        t.addEntry(Entry{now, grantOf(bob, bobOwner, 1, now)});
+    });
+    pair.sync(now);
+    CHECK(decodeLeaf(*pair.mirror.leafBytes(bob.slot)).term->owner == publicKeyOf(bobOwner));
+    CHECK(decodeLeaf(*pair.mirror.leafBytes(squatted.slot)).term->owner == publicKeyOf(squatter));
+    CHECK(decodeLeaf(*pair.mirror.leafBytes(bob.slot)).term->priceUsd == priceOf(kFirstPrices, bob.slot.length));
 }
 
 void checkRecordsAndLifecycle()
@@ -93,38 +106,38 @@ void checkRecordsAndLifecycle()
 
     now += kHour;
     pair.master.step(pair.published, now, [&](Transition& t) {
-        Leaf leaf = *t.leaf(name.slot.id);
+        Leaf leaf = *t.leaf(name.slot);
         leaf.record = makeRecord(name, owner, 1, std::string("descriptor-1"));
         leaf.lastSeq = 1;
         t.putLeaf(leaf);
     });
     pair.sync(now);
-    const Leaf stored = decodeLeaf(*pair.mirror.leafBytes(name.slot.id));
+    const Leaf stored = decodeLeaf(*pair.mirror.leafBytes(name.slot));
     CHECK(openRecord(name.bindingKey, name.slot, 1, keyIdOf(publicKeyOf(owner)),
               stored.record->box)->descriptor == "descriptor-1");
 
     now += kHour;
     CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
-        Leaf leaf = *t.leaf(name.slot.id);
+        Leaf leaf = *t.leaf(name.slot);
         leaf.record = makeRecord(name, owner, 1, std::string("again"));
         t.putLeaf(leaf);
     }));
     CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
-        Leaf leaf = *t.leaf(name.slot.id);
+        Leaf leaf = *t.leaf(name.slot);
         leaf.record = makeRecord(name, Holder().owner(name.slot), 2, std::string("stranger"));
         leaf.lastSeq = 2;
         t.putLeaf(leaf);
     }));
     CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
-        Leaf leaf = *t.leaf(name.slot.id);
+        Leaf leaf = *t.leaf(name.slot);
         leaf.record.reset();
         t.putLeaf(leaf);
     }));
 
-    const std::uint64_t expiry = decodeLeaf(*pair.published.leafBytes(name.slot.id)).term->expiresAt;
+    const std::uint64_t expiry = decodeLeaf(*pair.published.leafBytes(name.slot)).term->expiresAt;
     now = expiry + kHour;
     CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
-        Leaf leaf = *t.leaf(name.slot.id);
+        Leaf leaf = *t.leaf(name.slot);
         leaf.record = makeRecord(name, owner, 2, std::string("frozen"));
         leaf.lastSeq = 2;
         t.putLeaf(leaf);
@@ -145,13 +158,13 @@ void checkRecordsAndLifecycle()
     });
     now += kHour;
     CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
-        Leaf leaf = *t.leaf(name.slot.id);
+        Leaf leaf = *t.leaf(name.slot);
         leaf.record = makeRecord(name, next, 1, std::string("restart"));
         leaf.lastSeq = 1;
         t.putLeaf(leaf);
     }));
     pair.master.step(pair.published, now, [&](Transition& t) {
-        Leaf leaf = *t.leaf(name.slot.id);
+        Leaf leaf = *t.leaf(name.slot);
         CHECK(!leaf.record.has_value());
         CHECK(leaf.lastSeq == 1);
         leaf.record = makeRecord(name, next, 2, std::string("bob"));
@@ -172,12 +185,12 @@ void checkTransfer()
     pair.master.step(pair.published, now, [&](Transition& t) {
         t.addEntry(Entry{now, grantOf(name, seller, 2, now)});
     });
-    const std::uint64_t termIndex = decodeLeaf(*pair.published.leafBytes(name.slot.id)).term->logIndex;
+    const std::uint64_t termIndex = decodeLeaf(*pair.published.leafBytes(name.slot)).term->logIndex;
 
     now += kHour;
     const Offer offer = makeOffer(name.slot, seller, termIndex, publicKeyOf(buyer), now + kOfferMaxSeconds);
     pair.master.step(pair.published, now, [&](Transition& t) {
-        Leaf leaf = *t.leaf(name.slot.id);
+        Leaf leaf = *t.leaf(name.slot);
         leaf.offer = offer;
         t.putLeaf(leaf);
     });
@@ -198,7 +211,7 @@ void checkTransfer()
             priceOf(kFirstPrices, name.slot.length)}});
     });
     pair.sync(now);
-    const Leaf moved = decodeLeaf(*pair.mirror.leafBytes(name.slot.id));
+    const Leaf moved = decodeLeaf(*pair.mirror.leafBytes(name.slot));
     CHECK(moved.term->owner == publicKeyOf(buyer));
     CHECK(!moved.offer.has_value());
 
@@ -261,7 +274,7 @@ void checkMirrorRefusals()
     pair.sync(now);
     now += kHour;
     pair.master.step(pair.published, now, [&](Transition& t) {
-        Leaf leaf = *t.leaf(name.slot.id);
+        Leaf leaf = *t.leaf(name.slot);
         leaf.record = makeRecord(name, owner, 1, std::string("x"));
         leaf.lastSeq = 1;
         t.putLeaf(leaf);

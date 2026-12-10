@@ -191,10 +191,10 @@ std::vector<Bytes> Registry::inclusion(const std::uint64_t index, const std::uin
     return log_.inclusionProof(index, size);
 }
 
-std::optional<Leaf> Registry::storedLeaf(const Bytes& slotId) const
+std::optional<Leaf> Registry::storedLeaf(const Bytes& key) const
 {
     Statement statement(db_, "SELECT body FROM leaves WHERE slot = ?");
-    statement.bind(1, slotId);
+    statement.bind(1, key);
     if (!statement.step()) {
         return std::nullopt;
     }
@@ -211,22 +211,22 @@ std::optional<Cell> Registry::storedCell(const Bytes& cellId) const
     return decodeCell(statement.blob(0));
 }
 
-std::optional<Bytes> Registry::leafBytes(const Bytes& slotId) const
+std::optional<Bytes> Registry::leafBytes(const SlotRef& slot) const
 {
     const std::shared_lock lock(mutex_);
     Statement statement(db_, "SELECT body FROM leaves WHERE slot = ?");
-    statement.bind(1, slotId);
+    statement.bind(1, slotKey(slot));
     if (!statement.step()) {
         return std::nullopt;
     }
     return statement.blob(0);
 }
 
-SparseProof Registry::slotProof(const Bytes& slotId) const
+SparseProof Registry::slotProof(const SlotRef& slot) const
 {
     const std::shared_lock lock(mutex_);
     const std::lock_guard treeLock(treeMutex_);
-    return slots_.prove(slotId);
+    return slots_.prove(slotKey(slot));
 }
 
 std::optional<Bytes> Registry::cellBytes(const Bytes& cellId) const
@@ -247,13 +247,14 @@ SparseProof Registry::cellProof(const Bytes& cellId) const
     return cells_.prove(cellId);
 }
 
-ProvenItem Registry::provenSlot(const Bytes& slotId) const
+ProvenItem Registry::provenSlot(const SlotRef& slot) const
 {
     const std::shared_lock lock(mutex_);
     const std::lock_guard treeLock(treeMutex_);
+    const Bytes key = slotKey(slot);
     Statement statement(db_, "SELECT body FROM leaves WHERE slot = ?");
-    statement.bind(1, slotId);
-    return ProvenItem{signedHead_, slots_.prove(slotId),
+    statement.bind(1, key);
+    return ProvenItem{signedHead_, slots_.prove(key),
         statement.step() ? std::optional<Bytes>(statement.blob(0)) : std::nullopt};
 }
 
@@ -451,12 +452,13 @@ const Head& Transition::previous() const
     return registry_.head_;
 }
 
-std::optional<Leaf> Transition::leaf(const Bytes& slotId) const
+std::optional<Leaf> Transition::leaf(const SlotRef& slot) const
 {
-    if (const auto found = leaves_.find(keyOf(slotId)); found != leaves_.end()) {
+    const Bytes key = slotKey(slot);
+    if (const auto found = leaves_.find(keyOf(key)); found != leaves_.end()) {
         return found->second;
     }
-    return registry_.storedLeaf(slotId);
+    return registry_.storedLeaf(key);
 }
 
 std::optional<Cell> Transition::cell(const Bytes& cellId) const
@@ -511,11 +513,8 @@ void Transition::checkEntry(const Entry& entry, const std::uint64_t index)
     }
     const std::uint64_t at = entry.at;
     if (const auto* const grant = std::get_if<Grant>(&entry.body)) {
-        std::optional<Leaf> current = leaf(grant->slot.id);
+        std::optional<Leaf> current = leaf(grant->slot);
         if (current.has_value()) {
-            if (current->slot != grant->slot) {
-                throw Refused("a slot keeps its length");
-            }
             const SlotState state = slotState(*current, at);
             if (state != SlotState::eNever && state != SlotState::eFree) {
                 throw Refused("the slot is taken");
@@ -531,11 +530,11 @@ void Transition::checkEntry(const Entry& entry, const std::uint64_t index)
         next.term = Term{grant->owner, grant->priceUsd, grant->expiresAt, index};
         next.record.reset();
         next.offer.reset();
-        leaves_[keyOf(grant->slot.id)] = std::move(next);
+        leaves_[keyOf(slotKey(grant->slot))] = std::move(next);
         return;
     }
     if (const auto* const renew = std::get_if<Renew>(&entry.body)) {
-        std::optional<Leaf> current = leaf(renew->slot.id);
+        std::optional<Leaf> current = leaf(renew->slot);
         if (!current.has_value() || current->slot != renew->slot) {
             throw Refused("no such slot to renew");
         }
@@ -548,11 +547,11 @@ void Transition::checkEntry(const Entry& entry, const std::uint64_t index)
             throw Refused("paid too far ahead");
         }
         current->term->expiresAt = renew->expiresAt;
-        leaves_[keyOf(renew->slot.id)] = std::move(*current);
+        leaves_[keyOf(slotKey(renew->slot))] = std::move(*current);
         return;
     }
     if (const auto* const transfer = std::get_if<Transfer>(&entry.body)) {
-        std::optional<Leaf> current = leaf(transfer->slot.id);
+        std::optional<Leaf> current = leaf(transfer->slot);
         if (!current.has_value() || current->slot != transfer->slot) {
             throw Refused("no such slot to transfer");
         }
@@ -579,7 +578,7 @@ void Transition::checkEntry(const Entry& entry, const std::uint64_t index)
         current->term = Term{offer.to, transfer->priceUsd, current->term->expiresAt, index};
         current->record.reset();
         current->offer.reset();
-        leaves_[keyOf(transfer->slot.id)] = std::move(*current);
+        leaves_[keyOf(slotKey(transfer->slot))] = std::move(*current);
         return;
     }
     if (const auto* const denom = std::get_if<DenomKey>(&entry.body)) {
@@ -658,7 +657,7 @@ void Transition::putLeaf(const Leaf& next)
     if (rootsTime_.has_value()) {
         throw std::logic_error("a leaf after the draft");
     }
-    const std::optional<Leaf> current = leaf(next.slot.id);
+    const std::optional<Leaf> current = leaf(next.slot);
     if (!current.has_value() || !current->term.has_value()) {
         throw Refused("a slot no one holds has nothing to write");
     }
@@ -707,7 +706,7 @@ void Transition::putLeaf(const Leaf& next)
             throw Refused("only an active slot is offered");
         }
     }
-    leaves_[keyOf(next.slot.id)] = next;
+    leaves_[keyOf(slotKey(next.slot))] = next;
 }
 
 void Transition::putCell(const Cell& next)

@@ -53,11 +53,11 @@ public:
     std::vector<Bytes> entries(std::uint64_t from, std::uint64_t count) const;
     std::vector<Bytes> consistency(std::uint64_t first, std::uint64_t second) const;
     std::vector<Bytes> inclusion(std::uint64_t index, std::uint64_t size) const;
-    std::optional<Bytes> leafBytes(const Bytes& slotId) const;
-    SparseProof slotProof(const Bytes& slotId) const;
+    std::optional<Bytes> leafBytes(const SlotRef& slot) const;
+    SparseProof slotProof(const SlotRef& slot) const;
     std::optional<Bytes> cellBytes(const Bytes& cellId) const;
     SparseProof cellProof(const Bytes& cellId) const;
-    ProvenItem provenSlot(const Bytes& slotId) const;
+    ProvenItem provenSlot(const SlotRef& slot) const;
     ProvenItem provenCell(const Bytes& cellId) const;
     std::size_t slotCount() const;
     std::size_t activeSlotCount(std::uint64_t now) const;
@@ -77,7 +77,7 @@ private:
     friend class Transition;
 
     void load();
-    std::optional<Leaf> storedLeaf(const Bytes& slotId) const;
+    std::optional<Leaf> storedLeaf(const Bytes& key) const;
     std::optional<Cell> storedCell(const Bytes& cellId) const;
 
     Db db_;
@@ -105,7 +105,7 @@ public:
     std::uint64_t now() const;
     std::uint64_t headSeq() const;
     const Head& previous() const;
-    std::optional<Leaf> leaf(const Bytes& slotId) const;
+    std::optional<Leaf> leaf(const SlotRef& slot) const;
     std::optional<Cell> cell(const Bytes& cellId) const;
     std::optional<DenomKeyState> denomKey(const Bytes& keyId) const;
     PriceTable prices() const;
