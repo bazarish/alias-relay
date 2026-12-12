@@ -35,6 +35,14 @@ The package makes the user `bazarish-relay`, `/etc/bazarish-alias-relay/relay.en
 and `/var/lib/bazarish-alias-relay`. Put the options in `relay.env`, then
 `systemctl enable --now bazarish-alias-relay`.
 
+## Is AI allowed?
+
+Yes, and it is strongly encouraged. Two things are forbidden. Comments in code that explain
+the obvious: they are the first thing to fall out of step with the code when it changes.
+Naming an AI as an author or co-author of a commit: the project is no place to advertise AI
+companies. Pull requests are considered only when agreed on beforehand and with a guarantee
+that the result was checked by hand.
+
 ## Licence
 
 GPL-3.0.
