@@ -32,7 +32,7 @@ strip --strip-unneeded "$kStage/usr/lib/$kPackage/$kPackage"
 install -D -m 0644 "packaging/$kPackage.service" "$kStage/usr/lib/systemd/system/$kPackage.service"
 mkdir -p "$kStage/usr/share/$kPackage/web"
 cp -r web/. "$kStage/usr/share/$kPackage/web/"
-for doc in README.md docs/Relay.md config.example.json; do
+for doc in README.md docs/Relay.md; do
     install -D -m 0644 "$doc" "$kStage/usr/share/doc/$kPackage/$(basename "$doc")"
 done
 
@@ -56,7 +56,7 @@ Priority: optional
 Homepage: https://bazarish.org
 Description: Bazarish alias registry relay
  A full mirror of the Bazarish alias registry: it checks every head the master
- publishes and serves the read API to clients, with no account and no admin.
+ publishes and serves it to clients over I2P through a channel sealed to its key.
 CONTROL
 for script in postinst prerm postrm; do
     install -m 0755 "packaging/deb/$kPackage/$script" "$kStage/DEBIAN/$script"

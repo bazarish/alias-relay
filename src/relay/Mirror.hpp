@@ -14,11 +14,14 @@
 
 namespace bazarish::registry {
 
-struct MasterLink {
-    std::string proxyHost;
-    int proxyPort = 0;
-    std::string address;
+struct MasterAnswer {
+    int status = 0;
+    std::string body;
+    std::string error;
 };
+
+// One GET of the master's API: the target is its path and query.
+using MasterFetch = std::function<MasterAnswer(const std::string& target)>;
 
 struct MirrorStatus {
     std::optional<std::uint64_t> lastContact;
@@ -32,7 +35,7 @@ class Mirror {
 public:
     using Clock = std::function<std::uint64_t()>;
 
-    Mirror(Registry& registry, MasterLink master, std::chrono::seconds period, Clock clock);
+    Mirror(Registry& registry, MasterFetch master, std::chrono::seconds period, Clock clock);
     ~Mirror();
     Mirror(const Mirror&) = delete;
     Mirror& operator=(const Mirror&) = delete;
@@ -46,7 +49,7 @@ private:
     void run(const std::stop_token& stop);
 
     Registry& registry_;
-    MasterLink master_;
+    MasterFetch master_;
     std::chrono::seconds period_;
     Clock clock_;
     mutable std::mutex mutex_;

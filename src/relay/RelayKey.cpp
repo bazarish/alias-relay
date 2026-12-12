@@ -3,28 +3,33 @@
 #include "bazarish/RegistryCodec.hpp"
 #include "bazarish/RegistryTypes.hpp"
 
+#include "bazarish/JsonRead.hpp"
 #include "bazarish/PrivateFile.hpp"
 #include "bazarish/RegistryCbor.hpp"
 
-#include <fstream>
-#include <sstream>
-
 namespace bazarish::registry {
 
-Identity loadOrMakeRelayKey(const std::filesystem::path& file)
+namespace {
+
+constexpr char kNodeField[] = "node";
+constexpr char kDestinationField[] = "i2p";
+
+}  // namespace
+
+RelayKey loadOrMakeRelayKey(const std::filesystem::path& file)
 {
     if (!std::filesystem::exists(file)) {
-        Identity made = Identity::generate();
-        writePrivateFile(file, made.privatePem());
+        RelayKey made{std::make_shared<const peer::NodeKey>(peer::makeNodeKey()), i2p::Keys::generate()};
+        const std::vector<std::uint8_t> encoded = nlohmann::json::to_cbor(
+            {{kNodeField, peer::nodeKeyPem(*made.node)}, {kDestinationField, binary(made.destination.blob())}});
+        writePrivateFile(file, std::string(encoded.begin(), encoded.end()));
         return made;
     }
-    std::ifstream in(file, std::ios::binary);
-    std::stringstream text;
-    text << in.rdbuf();
-    if (!in.good() && !in.eof()) {
-        throw std::runtime_error("cannot read the relay key " + file.string());
-    }
-    return Identity::fromPrivatePem(text.str());
+    const Bytes bytes = readFileBytes(file);
+    const nlohmann::json held = parseCbor(bytes);
+    const auto& blob = held.at(kDestinationField).get_binary();
+    return RelayKey{std::make_shared<const peer::NodeKey>(peer::nodeKeyFromPem(held.at(kNodeField).get<std::string>())),
+        i2p::Keys::fromBlob(Bytes(blob.begin(), blob.end()))};
 }
 
 Bytes signView(const Identity& key, const Head& head, const MirrorStatus& status, const std::uint64_t now)

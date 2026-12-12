@@ -27,28 +27,30 @@ std::uint64_t testNow()
     return gNow.load();
 }
 
-// Stands in for the router's HTTP proxy: it takes the absolute-form target and asks the master's API.
-struct FakeProxy {
-    explicit FakeProxy(ReadApi& api) : server(http::Server::Options{})
+// Stands in for the master over I2P: it asks the master's API directly.
+struct FakeMaster {
+    explicit FakeMaster(ReadApi& api) : api(api) {}
+
+    MasterFetch fetch()
     {
-        server.route(http::kAnyMethod, "*", [&api, this](const http::Request& request) {
-            const std::string prefix = std::string("http://") + kMasterName;
-            if (!online || request.target.rfind(prefix, 0) != 0) {
-                http::Response refused;
-                refused.status = 502;
-                return refused;
+        return [this](const std::string& target) {
+            MasterAnswer answer;
+            if (!online) {
+                answer.error = "the master's lease set was not found";
+                return answer;
             }
-            http::Request forwarded = request;
-            forwarded.target = request.target.substr(prefix.size());
-            const std::size_t query = forwarded.target.find('?');
-            forwarded.path = forwarded.target.substr(0, query);
-            return api.answer(forwarded);
-        });
-        port = server.start();
+            http::Request request;
+            request.method = "GET";
+            request.target = target;
+            request.path = target.substr(0, target.find('?'));
+            const http::Response response = api.answer(request);
+            answer.status = response.status;
+            answer.body = response.body;
+            return answer;
+        };
     }
 
-    http::Server server;
-    int port = 0;
+    ReadApi& api;
     std::atomic<bool> online{true};
 };
 
@@ -59,8 +61,8 @@ struct Stand {
     Registry relayed{dir.path() / "relay.db", publicKeyOf(master.root)};
     RequestStats masterStats;
     ReadApi masterApi{published, masterStats, testNow};
-    FakeProxy proxy{masterApi};
-    Mirror mirror{relayed, MasterLink{"127.0.0.1", proxy.port, kMasterName}, kPeriod, testNow};
+    FakeMaster proxy{masterApi};
+    Mirror mirror{relayed, proxy.fetch(), kPeriod, testNow};
 };
 
 void grantOne(Stand& stand, const std::string& name)
@@ -127,8 +129,8 @@ void checkMirrorStopsOnForgery()
     }
     RequestStats stats;
     ReadApi forgedApi(forged, stats, testNow);
-    FakeProxy forgedProxy(forgedApi);
-    Mirror misled(stand.relayed, MasterLink{"127.0.0.1", forgedProxy.port, kMasterName}, kPeriod, testNow);
+    FakeMaster forgedMaster(forgedApi);
+    Mirror misled(stand.relayed, forgedMaster.fetch(), kPeriod, testNow);
     misled.pollOnce();
     CHECK(misled.status().stuckAtSeq.has_value());
     CHECK(!healthOf(misled.status(), testNow(), kPeriod).chainOk);
@@ -201,13 +203,36 @@ void checkStatusPage()
     WebAssets assets(web);
     RequestStats stats;
     stats.note("slot", testNow());
-    StatusPage page(assets, stand.relayed, stand.mirror, stats, kPeriod, testNow);
+    const std::string admin = Identity::generate().fingerprint();
+    StatusPage page(assets, stand.relayed, stand.mirror, stats, kPeriod, testNow,
+        RelayFacts{admin, "relay.b32.i2p#" + admin, kMasterName, stand.dir.path(), [] { return true; }});
     const std::string html = page.render();
     CHECK(html.find("Everything is in order") != std::string::npos);
     CHECK(html.find("<!--") == std::string::npos);
     CHECK(html.find("{{") == std::string::npos);
     CHECK(html.find("<td>slot</td><td>1</td><td>1</td>") != std::string::npos);
     CHECK(html.find("<dt>Active names</dt><dd>1</dd>") != std::string::npos);
+    CHECK(html.find(" MiB now, ") != std::string::npos);
+    CHECK(html.find(" MiB held, ") != std::string::npos);
+
+    http::Server::Options options;
+    http::Server server(options);
+    page.mount(server);
+    const auto ask = [&server](const std::string& method, const std::string& path) {
+        http::Request request;
+        request.method = method;
+        request.path = path;
+        request.target = path;
+        std::optional<http::Response> answer;
+        server.dispatch(request, [&answer](http::Response response) { answer = std::move(response); });
+        return *answer;
+    };
+    CHECK(ask("GET", "/").headers.at("Location") == "/login");
+    CHECK(ask("GET", "/log").headers.at("Location") == "/login");
+    const http::Response signIn = ask("GET", "/login");
+    CHECK(signIn.status == 200 && signIn.body.find("{{") == std::string::npos);
+    CHECK(signIn.body.find("<!--") == std::string::npos);
+    CHECK(ask("POST", "/login").status == 401);
 
     const std::string log = page.renderLog("");
     CHECK(log.find("<td>grant</td>") != std::string::npos);

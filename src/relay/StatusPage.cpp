@@ -2,11 +2,16 @@
 #include "StatusPage.hpp"
 
 #include "bazarish/Bytes.hpp"
+#include "bazarish/Log.hpp"
 #include "bazarish/RegistryTypes.hpp"
+
+#include <unistd.h>
 
 #include <charconv>
 #include <ctime>
+#include <fstream>
 #include <map>
+#include <sstream>
 #include <type_traits>
 
 namespace bazarish::registry {
@@ -17,7 +22,61 @@ constexpr std::size_t kTimeTextBytes = 32;
 constexpr char kTimeFormat[] = "%Y-%m-%d %H:%M:%S UTC";
 
 const char* const kAssets[] = {"style.css", "logo.svg", "favicon.svg", "RobotoMono-Regular.woff2",
-    "RobotoMono-Bold.woff2"};
+    "RobotoMono-Bold.woff2", "copy.js", "signin.js"};
+
+using http::filled;
+
+constexpr char kSessionCookie[] = "relay-admin";
+constexpr char kConsumerName[] = "bazarish alias relay";
+constexpr char kConsumerPlace[] = "alias registry relay";
+constexpr char kConsumerRole[] = "admin";
+constexpr std::size_t kSecretBytes = 32;
+constexpr std::int64_t kSessionSeconds = 12 * 60 * 60;
+constexpr int kSeeOther = 303;
+constexpr int kUnauthorized = 401;
+constexpr int kForbidden = 403;
+constexpr std::uint64_t kKibibyte = 1024;
+constexpr std::uint64_t kMebibyte = kKibibyte * kKibibyte;
+constexpr char kResidentField[] = "VmRSS:";
+constexpr char kPeakField[] = "VmHWM:";
+
+void sendHtml(http::Response& response, const std::string& body, const int status = http::Response{}.status)
+{
+    response.status = status;
+    response.contentType = "text/html; charset=utf-8";
+    response.headers["Cache-Control"] = "no-store";
+    response.body = body;
+}
+
+void redirectTo(http::Response& response, const std::string& where)
+{
+    response.status = kSeeOther;
+    response.headers["Location"] = where;
+}
+
+std::string notice(const std::string& text)
+{
+    return "    <p class=\"notice is-error\">" + htmlEscape(text) + "</p>\n";
+}
+
+std::string mib(const std::uint64_t bytes)
+{
+    return std::to_string(bytes / kMebibyte) + " MiB";
+}
+
+std::uint64_t statusKibibytes(const std::string& text, const std::string& field)
+{
+    const std::size_t at = text.find("\n" + field);
+    if (at == std::string::npos) {
+        throw std::runtime_error("/proc/self/status has no " + field);
+    }
+    std::istringstream line(text.substr(at + 1 + field.size()));
+    std::uint64_t value = 0;
+    if (!(line >> value)) {
+        throw std::runtime_error("/proc/self/status: " + field + " is not a number");
+    }
+    return value;
+}
 
 constexpr std::size_t kShownIdBytes = 8;
 
@@ -88,6 +147,36 @@ std::string utcText(const std::uint64_t unixSeconds)
     return text;
 }
 
+MemoryUse memoryUse()
+{
+    std::ifstream in("/proc/self/status");
+    std::stringstream text;
+    text << "\n" << in.rdbuf();
+    if (!in.good() && !in.eof()) {
+        throw std::runtime_error("cannot read /proc/self/status");
+    }
+    const long pages = ::sysconf(_SC_PHYS_PAGES);
+    const long pageBytes = ::sysconf(_SC_PAGE_SIZE);
+    if (pages <= 0 || pageBytes <= 0) {
+        throw std::runtime_error("the host does not say how much memory it has");
+    }
+    return MemoryUse{statusKibibytes(text.str(), kResidentField) * kKibibyte,
+        statusKibibytes(text.str(), kPeakField) * kKibibyte,
+        static_cast<std::uint64_t>(pages) * static_cast<std::uint64_t>(pageBytes)};
+}
+
+DiskUse diskUse(const std::filesystem::path& stateDir)
+{
+    std::uint64_t held = 0;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(stateDir)) {
+        if (entry.is_regular_file() && !entry.is_symlink()) {
+            held += entry.file_size();
+        }
+    }
+    const std::filesystem::space_info space = std::filesystem::space(stateDir);
+    return DiskUse{held, space.available, space.capacity};
+}
+
 RelayHealth healthOf(const MirrorStatus& status, const std::uint64_t now, const std::chrono::seconds period)
 {
     const std::uint64_t silence = kSilentRounds * static_cast<std::uint64_t>(period.count());
@@ -96,28 +185,77 @@ RelayHealth healthOf(const MirrorStatus& status, const std::uint64_t now, const 
 }
 
 StatusPage::StatusPage(WebAssets& assets, Registry& registry, const Mirror& mirror, RequestStats& stats,
-    const std::chrono::seconds period, Clock clock)
+    const std::chrono::seconds period, Clock clock, RelayFacts facts)
     : assets_(assets), registry_(registry), mirror_(mirror), stats_(stats), period_(period),
-      clock_(std::move(clock)), since_(clock_())
+      clock_(std::move(clock)), facts_(std::move(facts)), since_(clock_()),
+      login_(toHex(randomBytes(kSecretBytes)), service::LoginConsumer{kConsumerName, {kConsumerPlace}, kConsumerRole}),
+      session_(toHex(randomBytes(kSecretBytes)), kSessionSeconds)
 {
+}
+
+std::int64_t StatusPage::now() const
+{
+    return static_cast<std::int64_t>(clock_());
+}
+
+bool StatusPage::signedIn(const http::Request& request) const
+{
+    try {
+        return session_.verify(request.cookie(kSessionCookie), now()) == facts_.admin;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+std::string StatusPage::renderSignIn(const std::string& error)
+{
+    return assets_.render("signin.html",
+        {{"challenge", htmlEscape(login_.issue(now()))}, {"error", error.empty() ? std::string() : notice(error)}});
 }
 
 void StatusPage::mount(http::Server& server)
 {
-    server.get("/", [this](const http::Request&) {
-        http::Response response;
-        response.contentType = "text/html; charset=utf-8";
-        response.headers["Cache-Control"] = "no-store";
-        response.body = render();
-        return response;
-    });
-    server.get("/log", [this](const http::Request& request) {
-        http::Response response;
-        response.contentType = "text/html; charset=utf-8";
-        response.headers["Cache-Control"] = "no-store";
-        response.body = renderLog(request.query("before"));
-        return response;
-    });
+    const auto gated = [this](auto render) {
+        return filled([this, render](const http::Request& request, http::Response& response) {
+            if (!signedIn(request)) {
+                redirectTo(response, "/login");
+                return;
+            }
+            sendHtml(response, render(request));
+        });
+    };
+    server.get("/", gated([this](const http::Request&) { return render(); }));
+    server.get("/log", gated([this](const http::Request& request) { return renderLog(request.query("before")); }));
+    server.get("/login", filled([this](const http::Request& request, http::Response& response) {
+        if (signedIn(request)) {
+            redirectTo(response, "/");
+            return;
+        }
+        sendHtml(response, renderSignIn({}));
+    }));
+    server.post("/login", filled([this](const http::Request& request, http::Response& response) {
+        std::string who;
+        try {
+            who = login_.verify(request.param("challenge"), request.param("blob"), now());
+        } catch (const std::exception& error) {
+            log::info("admin: a sign-in refused: {}", error.what());
+            sendHtml(response, renderSignIn("The signature did not verify, or the challenge has expired"), kUnauthorized);
+            return;
+        }
+        if (who != facts_.admin) {
+            log::warn("admin: {} is not the admin of this relay, refused", who);
+            sendHtml(response, renderSignIn("That key is not the admin of this relay"), kForbidden);
+            return;
+        }
+        response.headers["Set-Cookie"]
+            = std::string(kSessionCookie) + "=" + session_.issue(who, now()) + "; HttpOnly; SameSite=Strict; Path=/";
+        redirectTo(response, "/");
+    }));
+    server.post("/logout", filled([this](const http::Request& request, http::Response& response) {
+        session_.revoke(request.cookie(kSessionCookie), now());
+        response.headers["Set-Cookie"] = std::string(kSessionCookie) + "=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0";
+        redirectTo(response, "/login");
+    }));
     for (const char* const name : kAssets) {
         server.get(std::string("/") + name,
             [this, name](const http::Request& request) { return serveWebAsset(assets_.file(name), request); });
@@ -130,6 +268,8 @@ std::string StatusPage::render()
     const MirrorStatus status = mirror_.status();
     const RelayHealth health = healthOf(status, now, period_);
     const Head head = registry_.head();
+    const MemoryUse memory = memoryUse();
+    const DiskUse disk = diskUse(facts_.stateDir);
 
     std::string verdict = "Everything is in order";
     std::string verdictClass = "ok";
@@ -165,6 +305,13 @@ std::string StatusPage::render()
         {"cells", std::to_string(registry_.cellCount())},
         {"requests", requests},
         {"since", utcText(since_)},
+        {"address", htmlEscape(facts_.address)},
+        {"masterAddress", htmlEscape(facts_.master)},
+        {"router", facts_.routerReady() ? "ready" : "building tunnels"},
+        {"routerClass", facts_.routerReady() ? "ok" : "warn"},
+        {"lastApplied", ago(status.lastApplied)},
+        {"memory", mib(memory.residentBytes) + " now, " + mib(memory.peakBytes) + " at most, of " + mib(memory.totalBytes)},
+        {"disk", mib(disk.stateBytes) + " held, " + mib(disk.freeBytes) + " free of " + mib(disk.totalBytes)},
     };
     return assets_.render("status.html", values);
 }

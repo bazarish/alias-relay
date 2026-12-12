@@ -35,6 +35,7 @@ target_compile_options(bazarish_registry_core PRIVATE -Wall -Wextra -Werror)
 
 if(PROJECT_IS_TOP_LEVEL)
     add_library(bazarish_relay_lib STATIC
+        src/relay/MasterOverI2p.cpp
         src/relay/Mirror.cpp
         src/relay/RelayKey.cpp
         src/relay/StatusPage.cpp

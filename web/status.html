@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <meta http-equiv="refresh" content="60">
-<title>Relay - bazarish aliases</title>
+<title>Relay - bazarish alias registry</title>
 <link rel="icon" href="/favicon.svg">
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -17,20 +17,27 @@
   </header>
   <main class="view">
     <section class="panel">
-      <h2 class="panel-title">About</h2>
-      <p class="note">This relay mirrors the bazarish alias registry and checks every head the master signs. The registry keeps no names: a name becomes a hash, and only someone who knows it finds its record. Clients read names here and check each answer against the registry's signature.</p>
-    </section>
-    <section class="panel">
       <h2 class="panel-title">Status</h2>
       <p class="verdict verdict-{{verdictClass}}">{{verdict}}</p>
       <dl class="facts">
         <dt>Chain</dt><dd class="{{chainClass}}">{{chain}}</dd>
         <dt>Master</dt><dd class="{{masterClass}}">{{master}}</dd>
+        <dt>Last taken in</dt><dd>{{lastApplied}}</dd>
         <dt>Last head</dt><dd>{{headSeq}}</dd>
         <dt>Last head time</dt><dd>{{headTime}}</dd>
         <dt>Log entries</dt><dd>{{logSize}}</dd>
         <dt>Active names</dt><dd>{{names}}</dd>
         <dt>Account cells</dt><dd>{{cells}}</dd>
+      </dl>
+    </section>
+    <section class="panel">
+      <h2 class="panel-title">Host</h2>
+      <dl class="facts">
+        <dt>I2P router</dt><dd class="{{routerClass}}">{{router}}</dd>
+        <dt>Memory</dt><dd>{{memory}}</dd>
+        <dt>Disk</dt><dd>{{disk}}</dd>
+        <dt>Relay address</dt><dd><code>{{address}}</code></dd>
+        <dt>Master address</dt><dd><code>{{masterAddress}}</code></dd>
       </dl>
     </section>
     <section class="panel">
@@ -44,8 +51,8 @@
       <p class="note">Counted since {{since}}</p>
     </section>
   </main>
-  <footer class="colophon"><span><a href="/log">Log</a></span><span>Read API: /api/</span>
-    <span><a href="https://bazarish.org">bazarish.org</a></span></footer>
+  <footer class="colophon"><span><a href="/log">Log</a></span>
+    <form method="post" action="/logout"><button class="btn btn-quiet" type="submit">Sign out</button></form></footer>
 </div>
 </body>
 </html>

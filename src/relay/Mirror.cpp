@@ -1,7 +1,6 @@
 // Bazarish project (c) 2026
 #include "Mirror.hpp"
 
-#include "bazarish/HttpClient.hpp"
 #include "bazarish/Log.hpp"
 #include "bazarish/StopWake.hpp"
 
@@ -14,11 +13,10 @@ namespace {
 constexpr int kOk = 200;
 constexpr int kNoContent = 204;
 constexpr int kConflict = 409;
-constexpr std::chrono::seconds kReadTimeout{180};
 
 }  // namespace
 
-Mirror::Mirror(Registry& registry, MasterLink master, const std::chrono::seconds period, Clock clock)
+Mirror::Mirror(Registry& registry, MasterFetch master, const std::chrono::seconds period, Clock clock)
     : registry_(registry), master_(std::move(master)), period_(period), clock_(std::move(clock))
 {
 }
@@ -54,13 +52,7 @@ void Mirror::run(const std::stop_token& stop)
 void Mirror::pollOnce()
 {
     const Head current = registry_.head();
-    http::ClientRequest request;
-    request.method = "GET";
-    request.target = "http://" + master_.address + "/api/update?since=" + std::to_string(current.seq);
-    request.headers["Host"] = master_.address;
-    http::ClientOptions options;
-    options.readTimeout = kReadTimeout;
-    const http::ClientResponse response = http::request(master_.proxyHost, master_.proxyPort, request, options);
+    const MasterAnswer response = master_("/api/update?since=" + std::to_string(current.seq));
     const std::uint64_t now = clock_();
     if (!response.error.empty()
         || (response.status != kOk && response.status != kNoContent && response.status != kConflict)) {

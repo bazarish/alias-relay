@@ -35,7 +35,10 @@ the relay stops on it.
 
 ## Read API
 
-Every answer is deterministic CBOR (RFC 8949 4.2.1).
+Clients reach the read API only through the node channel (AliasRegistry.md
+section 8.2): the relay's I2P address answers `GET /peer/card` and `POST /peer`
+and nothing else. Inside the channel every answer is deterministic CBOR
+(RFC 8949 4.2.1).
 
 | Request | Answer |
 |---|---|
@@ -58,26 +61,42 @@ length and id together: the state is keyed by both.
 Malformed requests get 400, an unknown path 404, an update from a head the
 relay does not have 409, and any request before the first head 503.
 
-## Web face
+## Running
 
-`GET /` shows whether the chain checks out, whether the master answers, the
-last head, the number of active names and cells, and the requests served.
-`GET /log?before=<index>` lists the log newest first, fifty entries a page:
-index, time, kind, the first 8 bytes of the slot hash or token key id in hex,
-and the term or value.
+```
+bazarish-alias-relay [--key <file>] [--master <host.b32.i2p>] [--sam <host:port>]
+                     [--admin <fingerprint>] [--state <dir>] [--web <dir>]
+```
+
+| Option | Default |
+|---|---|
+| `--key` | `/var/lib/bazarish-alias-relay/relay.key`; a missing file is made, and a file that cannot be written stops the relay |
+| `--master` | the master's public address, built in; a relay the master's operator agreed with takes the sync address the operator gave it |
+| `--sam` | none: the relay runs its own I2P router; with it the relay uses that SAM bridge |
+| `--admin` | none: no admin page; with it the account of that fingerprint signs in at `http://127.0.0.1:8466/` |
+| `--state` | `/var/lib/bazarish-alias-relay` |
+| `--web` | `/usr/share/bazarish-alias-relay/web` |
+
+The key file holds the relay's node key, whose fingerprint clients pin, and its
+I2P destination. At start the relay logs its name, `<address>#<fingerprint>`:
+that is what a client is built with. The relay asks the master for an update
+every 30 seconds over its own I2P path.
+
+## Admin page
+
+Only with `--admin`, on 127.0.0.1:8466. Signing in takes a challenge signed with
+the account key of that fingerprint; any other key is refused and logged. The
+page shows whether the chain checks out, whether the master answers and when
+the last head was taken in, the router's state, the memory and disk the relay
+uses, the requests served by kind, and the log newest first, fifty entries a
+page: index, time, kind, the first 8 bytes of the slot hash or token key id in
+hex, and the term or value.
 
 ## Files
 
-- `/etc/bazarish-alias-relay/relay.json` - every key is optional:
-
-  | Key | Default |
-  |---|---|
-  | `listen` | `127.0.0.1:8460` |
-  | `proxy` | `127.0.0.1:4444`, the router's HTTP proxy |
-  | `masterAddress` | the master's public address, built in; a relay the master's operator agreed with takes the sync address the operator gave it |
-  | `stateDir` | `/var/lib/bazarish-alias-relay` |
-  | `webDir` | `/usr/share/bazarish-alias-relay/web` |
-  | `pollSeconds` | 30, at least 5 |
-  | `logLevel` | `info` |
+- `/etc/bazarish-alias-relay/relay.env` - `RELAY_ARGS=`, the options the service
+  starts the relay with.
 - `/var/lib/bazarish-alias-relay/registry.db` - the mirrored registry.
-- `/var/lib/bazarish-alias-relay/relay.key` - the key the relay signs its view with.
+- `/var/lib/bazarish-alias-relay/relay.key` - the node key and the I2P
+  destination.
+- `/var/lib/bazarish-alias-relay/i2p` - the built-in router's files.

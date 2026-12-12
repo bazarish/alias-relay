@@ -1,12 +1,11 @@
 #!/bin/sh
 # Bazarish project (c) 2026
-# The config and the state are the operator's: made once when missing, never written over.
+# The arguments and the state are the operator's: made once when missing, never written over.
 set -e
 
-readonly kConfig=/etc/bazarish-alias-relay/relay.json
+readonly kArgs=/etc/bazarish-alias-relay/relay.env
 readonly kState=/var/lib/bazarish-alias-relay
-readonly kListenPort=8460
-readonly kProxyPort=4444
+readonly kAdminPort=8466
 
 if [ "$1" = "configure" ]; then
     if ! getent passwd bazarish-relay >/dev/null; then
@@ -19,20 +18,12 @@ if [ "$1" = "configure" ]; then
         install -d -o bazarish-relay -g bazarish-relay -m 0700 "$kState"
     fi
     fresh=
-    if [ ! -e "$kConfig" ]; then
+    if [ ! -e "$kArgs" ]; then
         (
             umask 027
-            cat > "$kConfig" <<CONFIG
-{
-  "listen": {"host": "127.0.0.1", "port": $kListenPort},
-  "proxy": {"host": "127.0.0.1", "port": $kProxyPort},
-  "stateDir": "$kState",
-  "pollSeconds": 30,
-  "logLevel": "info"
-}
-CONFIG
+            echo 'RELAY_ARGS=' > "$kArgs"
         )
-        chgrp bazarish-relay "$kConfig"
+        chgrp bazarish-relay "$kArgs"
         fresh=yes
     fi
     if [ -d /run/systemd/system ]; then
@@ -43,10 +34,13 @@ CONFIG
         cat <<NOTICE
 The Bazarish alias relay is installed and not started. To finish:
 
-1. Point an i2pd server tunnel at 127.0.0.1:$kListenPort and keep i2pd's HTTP proxy
-   on 127.0.0.1:$kProxyPort (or set "proxy" in $kConfig).
+1. Put the relay's options in $kArgs, for example
+   RELAY_ARGS=--admin <your account fingerprint>
+   (--sam <host:port> to use a running router's SAM bridge, --master <address>
+   for a sync address the master's operator gave)
 2. systemctl enable --now bazarish-alias-relay
-3. Open http://127.0.0.1:$kListenPort/ for its status.
+3. journalctl -u bazarish-alias-relay shows the relay's address; with --admin the
+   admin page is on http://127.0.0.1:$kAdminPort/
 NOTICE
     fi
 fi
