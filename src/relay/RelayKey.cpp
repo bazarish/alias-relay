@@ -1,5 +1,6 @@
 // Bazarish project (c) 2026
 #include "RelayKey.hpp"
+#include "bazarish/SecretBytes.hpp"
 #include "bazarish/RegistryCodec.hpp"
 #include "bazarish/RegistryTypes.hpp"
 
@@ -20,15 +21,17 @@ RelayKey loadOrMakeRelayKey(const std::filesystem::path& file)
 {
     if (!std::filesystem::exists(file)) {
         RelayKey made{std::make_shared<const peer::NodeKey>(peer::makeNodeKey()), i2p::Keys::generate()};
-        const std::vector<std::uint8_t> encoded = nlohmann::json::to_cbor(
-            {{kNodeField, peer::nodeKeyPem(*made.node)}, {kDestinationField, binary(made.destination.blob())}});
-        writePrivateFile(file, std::string(encoded.begin(), encoded.end()));
+        const SecretBytes pem = peer::nodeKeyPem(*made.node);
+        const SecretJson document(nlohmann::json{{kNodeField, std::string(pem.bytes().begin(), pem.bytes().end())},
+            {kDestinationField, binary(made.destination.blob())}});
+        writePrivateFile(file, SecretBytes(nlohmann::json::to_cbor(document.value)));
         return made;
     }
-    const Bytes bytes = readFileBytes(file);
-    const nlohmann::json held = parseCbor(bytes);
-    const auto& blob = held.at(kDestinationField).get_binary();
-    return RelayKey{std::make_shared<const peer::NodeKey>(peer::nodeKeyFromPem(held.at(kNodeField).get<std::string>())),
+    const SecretBytes stored(readFileBytes(file));
+    const SecretJson held(parseCbor(stored.bytes()));
+    const auto& blob = held.value.at(kDestinationField).get_binary();
+    const std::string& pem = held.value.at(kNodeField).get_ref<const std::string&>();
+    return RelayKey{std::make_shared<const peer::NodeKey>(peer::nodeKeyFromPem(SecretBytes(Bytes(pem.begin(), pem.end())))),
         i2p::Keys::fromBlob(Bytes(blob.begin(), blob.end()))};
 }
 

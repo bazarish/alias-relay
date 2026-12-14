@@ -20,7 +20,6 @@ struct MasterAnswer {
     std::string error;
 };
 
-// One GET of the master's API: the target is its path and query.
 using MasterFetch = std::function<MasterAnswer(const std::string& target)>;
 
 struct MirrorStatus {
