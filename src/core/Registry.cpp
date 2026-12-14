@@ -37,6 +37,7 @@ const char* const kSchema[] = {
 };
 
 constexpr char kHeadMeta[] = "head";
+constexpr char kMasterContactMeta[] = "masterContact";
 
 Head genesis()
 {
@@ -291,6 +292,26 @@ std::size_t Registry::cellCount() const
 {
     const std::shared_lock lock(mutex_);
     return cells_.size();
+}
+
+std::optional<std::uint64_t> Registry::masterContact() const
+{
+    const std::shared_lock lock(mutex_);
+    Statement statement(db_, "SELECT value FROM meta WHERE name = ?");
+    statement.bind(1, std::string(kMasterContactMeta));
+    if (!statement.step()) {
+        return std::nullopt;
+    }
+    return statement.number(0);
+}
+
+void Registry::noteMasterContact(const std::uint64_t at)
+{
+    const std::unique_lock lock(mutex_);
+    Statement statement(db_, "INSERT OR REPLACE INTO meta (name, value) VALUES (?, ?)");
+    statement.bind(1, std::string(kMasterContactMeta));
+    statement.bind(2, at);
+    statement.run();
 }
 
 std::vector<DenomKeyState> Registry::denomKeys() const

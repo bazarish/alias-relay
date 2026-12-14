@@ -69,6 +69,8 @@ public:
     std::vector<Bytes> cellsSince(std::uint64_t headSeq) const;
     // Everything a mirror at `headSeq` lacks; nothing when that head is not one of ours.
     std::optional<Update> updateSince(std::uint64_t headSeq) const;
+    std::optional<std::uint64_t> masterContact() const;
+    void noteMasterContact(std::uint64_t at);
 
     void apply(const Update& update, std::uint64_t now);
     std::unique_ptr<Transition> begin(std::uint64_t now, std::uint64_t headSeq);

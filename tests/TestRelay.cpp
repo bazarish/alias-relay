@@ -1,11 +1,14 @@
 // Bazarish project (c) 2026
+#include "Messages.hpp"
 #include "Mirror.hpp"
+#include "PublicPage.hpp"
 #include "ReadApi.hpp"
 #include "RegistryKit.hpp"
 #include "RelayKey.hpp"
 #include "StatusPage.hpp"
 #include "TestUtil.hpp"
 
+#include "bazarish/Clock.hpp"
 #include "bazarish/HttpClient.hpp"
 #include "bazarish/RegistryCbor.hpp"
 
@@ -107,6 +110,11 @@ void checkMirrorFollows()
     CHECK(silent.chainOk && !silent.masterOk);
     CHECK(!stand.mirror.status().lastError.empty());
     CHECK(stand.relayed.slotCount() == 3);
+
+    const std::optional<std::uint64_t> contact = stand.mirror.status().lastContact;
+    CHECK(contact.has_value() && *contact < testNow());
+    const Mirror restarted{stand.relayed, stand.proxy.fetch(), kPeriod, testNow};
+    CHECK(restarted.status().lastContact == contact);
 }
 
 void checkMirrorStopsOnForgery()
@@ -248,6 +256,64 @@ void checkStatusPage()
     CHECK(verifyBody(ownerKeyFromJson(view.at("key")), kViewDomain, body, signatureFromJson(view.at("sig"))));
 }
 
+void checkPublicPage()
+{
+    Stand stand;
+    grantOne(stand, "ivan");
+    stand.mirror.pollOnce();
+    const std::filesystem::path web = std::filesystem::path(BAZARISH_RELAY_WEB_DIR) / "public";
+    const Messages messages(web / "messages.json");
+    PublicPage page(web, stand.relayed, stand.mirror, kPeriod, testNow);
+    for (const Language& language : messages.languages()) {
+        const std::string html = page.render(language.code);
+        CHECK(html.find("<html lang=\"" + language.code + "\"") != std::string::npos);
+        CHECK(html.find("{{") == std::string::npos);
+        CHECK(html.find("<!--") == std::string::npos);
+        CHECK(html.find("<b>1</b>") != std::string::npos);
+        CHECK(html.find("ivan") == std::string::npos);
+    }
+    CHECK(page.render("en").find("All is well") != std::string::npos);
+    CHECK(page.render("en").find("<br>less than a minute ago</b>") != std::string::npos);
+    CHECK(page.render("ar").find("dir=\"rtl\"") != std::string::npos);
+
+    http::Server::Options options;
+    http::Server server(options);
+    page.mount(server);
+    const auto ask = [&server](const std::string& target, const std::string& cookie) {
+        http::Request request;
+        request.method = "GET";
+        request.target = target;
+        request.path = target.substr(0, target.find('?'));
+        if (!cookie.empty()) {
+            request.headers["cookie"] = cookie;
+        }
+        std::optional<http::Response> answer;
+        server.dispatch(request, [&answer](http::Response response) { answer = std::move(response); });
+        return *answer;
+    };
+    CHECK(ask("/", "").body.find("<html lang=\"en\"") != std::string::npos);
+    CHECK(ask("/?lang=ru", "").body.find("<html lang=\"ru\"") != std::string::npos);
+    CHECK(ask("/", "lang=zh").body.find("<html lang=\"zh\"") != std::string::npos);
+    CHECK(ask("/?lang=xx", "lang=es").body.find("<html lang=\"es\"") != std::string::npos);
+    const http::Response chosen = ask("/lang/ar?back=%2F", "");
+    CHECK(chosen.status == 303 && chosen.headers.at("Location") == "/");
+    CHECK(chosen.headers.at("Set-Cookie").starts_with("lang=ar;"));
+    CHECK(ask("/lang/xx?back=%2F%2Fevil.example", "").headers.count("Set-Cookie") == 0);
+    CHECK(ask("/lang/ru?back=%2F%2Fevil.example", "").headers.at("Location") == "/");
+    CHECK(ask("/style.css", "").status == 200);
+    CHECK(ask("/page.html", "").status == 404);
+    CHECK(ask("/messages.json", "").status == 404);
+
+    stand.proxy.online = false;
+    gNow += kSilentRounds * kPeriod.count() + kStep;
+    stand.mirror.pollOnce();
+    const std::string silent = page.render("en");
+    CHECK(silent.find("The master does not answer") != std::string::npos);
+    CHECK(silent.find("<br>2 min ago</b>") != std::string::npos);
+    gNow += kSecondsPerDay;
+    CHECK(page.render("ru").find("<br>1 д 0 ч назад</b>") != std::string::npos);
+}
+
 }  // namespace
 
 int main()
@@ -256,6 +322,7 @@ try {
     checkMirrorStopsOnForgery();
     checkReadApi();
     checkStatusPage();
+    checkPublicPage();
     return 0;
 } catch (...) {
     return testutil::failed();

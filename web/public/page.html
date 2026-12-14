@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="{{lang}}" dir="{{dir}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="60">
+<title>{{t.page.title}} - bazarish</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="screen">
+  <header class="masthead">
+    <div class="masthead-row">
+      <h1 class="masthead-title brand"><img class="wordmark" src="/logo.svg" alt="bazarish" width="404" height="76"></h1>
+      <details class="lang">
+        <summary class="lang-now" aria-label="{{t.switch.title}}">{{languageName}}</summary>
+        <ul class="lang-list">
+{{languageItems}}
+        </ul>
+      </details>
+    </div>
+    <p class="masthead-note">{{t.page.strapline}}</p>
+  </header>
+  <main class="view">
+    <section class="panel">
+      <h2 class="panel-title">{{t.panel.title}}</h2>
+      <p class="notice {{verdictClass}}">{{verdict}}</p>
+      <ul class="facts">
+        <li><span>{{t.fact.master}}</span><b class="{{masterClass}}">{{master}}</b></li>
+        <li><span>{{t.fact.contact}}</span><b>{{contact}}</b></li>
+        <li><span>{{t.fact.registry}}</span><b class="{{registryClass}}">{{registry}}</b></li>
+        <li><span>{{t.fact.updated}}</span><b dir="ltr">{{updated}}</b></li>
+        <li><span>{{t.fact.names}}</span><b>{{names}}</b></li>
+        <li><span>{{t.fact.cells}}</span><b>{{cells}}</b></li>
+      </ul>
+      <p class="panel-note">{{t.panel.note}}</p>
+    </section>
+  </main>
+  <footer class="colophon"><span><a href="{{t.page.howUrl}}">{{t.page.how}}</a></span>
+    <span><a href="https://bazarish.org">bazarish.org</a> &middot; <a href="http://bazarish.i2p">bazarish.i2p</a></span></footer>
+</div>
+</body>
+</html>

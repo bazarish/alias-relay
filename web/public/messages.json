@@ -1,0 +1,216 @@
+{
+  "languages": [
+    {
+      "code": "en",
+      "name": "English"
+    },
+    {
+      "code": "ru",
+      "name": "Русский"
+    },
+    {
+      "code": "es",
+      "name": "Español"
+    },
+    {
+      "code": "zh",
+      "name": "中文"
+    },
+    {
+      "code": "ar",
+      "name": "العربية",
+      "rtl": true
+    }
+  ],
+  "messages": {
+    "page.title": {
+      "en": "Registry monitor",
+      "ru": "Мониторинг реестра",
+      "es": "Monitor del registro",
+      "zh": "注册表监控",
+      "ar": "مراقبة السجل"
+    },
+    "page.strapline": {
+      "en": "The state of the alias registry as this relay sees it",
+      "ru": "Состояние реестра алиасов по данным этого ретранслятора",
+      "es": "El estado del registro de alias según este repetidor",
+      "zh": "本中继所见的别名注册表状态",
+      "ar": "حالة سجل الأسماء المستعارة كما يراها هذا المُرحِّل"
+    },
+    "panel.title": {
+      "en": "Alias registry",
+      "ru": "Реестр алиасов",
+      "es": "Registro de alias",
+      "zh": "别名注册表",
+      "ar": "سجل الأسماء المستعارة"
+    },
+    "panel.note": {
+      "en": "Times are in UTC. The page refreshes every minute.",
+      "ru": "Время указано в UTC. Страница обновляется раз в минуту.",
+      "es": "Las horas están en UTC. La página se actualiza cada minuto.",
+      "zh": "时间为 UTC。页面每分钟刷新一次。",
+      "ar": "الأوقات بتوقيت UTC. تتحدّث الصفحة كل دقيقة."
+    },
+    "verdict.ok": {
+      "en": "All is well",
+      "ru": "Всё в порядке",
+      "es": "Todo funciona",
+      "zh": "一切正常",
+      "ar": "كل شيء يعمل"
+    },
+    "verdict.silent": {
+      "en": "The master does not answer; the last checked state is served",
+      "ru": "Мастер не отвечает, отдаётся последнее проверенное состояние",
+      "es": "El maestro no responde; se sirve el último estado comprobado",
+      "zh": "主节点没有响应，当前提供最后一份核对过的状态",
+      "ar": "العقدة الرئيسية لا تجيب، وتُقدَّم آخر حالة تحقّق منها"
+    },
+    "verdict.stopped": {
+      "en": "The relay has stopped on a protocol error",
+      "ru": "Ретранслятор остановился из-за ошибки протокола",
+      "es": "El repetidor se ha detenido por un error de protocolo",
+      "zh": "中继因协议错误而停止",
+      "ar": "توقّف المُرحِّل بسبب خطأ في البروتوكول"
+    },
+    "fact.master": {
+      "en": "Master",
+      "ru": "Мастер",
+      "es": "Maestro",
+      "zh": "主节点",
+      "ar": "العقدة الرئيسية"
+    },
+    "master.online": {
+      "en": "online",
+      "ru": "на связи",
+      "es": "en línea",
+      "zh": "在线",
+      "ar": "متصلة"
+    },
+    "master.silent": {
+      "en": "not answering",
+      "ru": "не отвечает",
+      "es": "no responde",
+      "zh": "无响应",
+      "ar": "لا تجيب"
+    },
+    "fact.contact": {
+      "en": "Last answer from the master",
+      "ru": "Последний ответ мастера",
+      "es": "Última respuesta del maestro",
+      "zh": "主节点最后一次响应",
+      "ar": "آخر ردّ من العقدة الرئيسية"
+    },
+    "contact.never": {
+      "en": "none yet",
+      "ru": "ещё не было",
+      "es": "aún ninguna",
+      "zh": "尚无",
+      "ar": "لا يوجد بعد"
+    },
+    "contact.now": {
+      "en": "less than a minute ago",
+      "ru": "меньше минуты назад",
+      "es": "hace menos de un minuto",
+      "zh": "不到一分钟前",
+      "ar": "منذ أقل من دقيقة"
+    },
+    "contact.ago": {
+      "en": "{0} ago",
+      "ru": "{0} назад",
+      "es": "hace {0}",
+      "zh": "{0}前",
+      "ar": "منذ {0}"
+    },
+    "span.days": {
+      "en": "{0} d {1} h",
+      "ru": "{0} д {1} ч",
+      "es": "{0} d {1} h",
+      "zh": "{0} 天 {1} 小时",
+      "ar": "{0} ي {1} س"
+    },
+    "span.hours": {
+      "en": "{0} h {1} min",
+      "ru": "{0} ч {1} мин",
+      "es": "{0} h {1} min",
+      "zh": "{0} 小时 {1} 分钟",
+      "ar": "{0} س {1} د"
+    },
+    "span.minutes": {
+      "en": "{0} min",
+      "ru": "{0} мин",
+      "es": "{0} min",
+      "zh": "{0} 分钟",
+      "ar": "{0} د"
+    },
+    "fact.registry": {
+      "en": "Registry",
+      "ru": "Реестр",
+      "es": "Registro",
+      "zh": "注册表",
+      "ar": "السجل"
+    },
+    "registry.checked": {
+      "en": "checked",
+      "ru": "проверен",
+      "es": "comprobado",
+      "zh": "已核对",
+      "ar": "تم التحقق منه"
+    },
+    "registry.stopped": {
+      "en": "stopped",
+      "ru": "остановлен",
+      "es": "detenido",
+      "zh": "已停止",
+      "ar": "متوقف"
+    },
+    "fact.updated": {
+      "en": "Last update",
+      "ru": "Последнее обновление",
+      "es": "Última actualización",
+      "zh": "最后更新",
+      "ar": "آخر تحديث"
+    },
+    "updated.never": {
+      "en": "none yet",
+      "ru": "ещё не было",
+      "es": "aún ninguna",
+      "zh": "尚无",
+      "ar": "لا يوجد بعد"
+    },
+    "fact.names": {
+      "en": "Aliases",
+      "ru": "Алиасы",
+      "es": "Alias",
+      "zh": "别名",
+      "ar": "الأسماء المستعارة"
+    },
+    "fact.cells": {
+      "en": "Cells",
+      "ru": "Ячейки",
+      "es": "Celdas",
+      "zh": "单元",
+      "ar": "الخلايا"
+    },
+    "page.how": {
+      "en": "How the registry works",
+      "ru": "Как устроен реестр",
+      "es": "Cómo funciona el registro",
+      "zh": "注册表如何工作",
+      "ar": "كيف يعمل السجل"
+    },
+    "page.howUrl": {
+      "en": "https://bazarish.org/registry.html",
+      "ru": "https://bazarish.org/ru/registry.html",
+      "es": "https://bazarish.org/es/registry.html",
+      "zh": "https://bazarish.org/zh/registry.html",
+      "ar": "https://bazarish.org/ar/registry.html"
+    },
+    "switch.title": {
+      "en": "Language",
+      "ru": "Язык",
+      "es": "Idioma",
+      "zh": "语言",
+      "ar": "اللغة"
+    }
+  }
+}

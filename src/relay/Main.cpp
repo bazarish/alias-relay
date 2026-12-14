@@ -2,6 +2,7 @@
 #include "bazarish/RegistryAnchors.hpp"
 #include "MasterOverI2p.hpp"
 #include "Mirror.hpp"
+#include "PublicPage.hpp"
 #include "ReadApi.hpp"
 #include "RelayKey.hpp"
 #include "StatusPage.hpp"
@@ -37,6 +38,7 @@ constexpr std::chrono::seconds kPollPeriod{30};
 constexpr char kDefaultStateDir[] = "/var/lib/bazarish-alias-relay";
 constexpr char kDefaultKeyFile[] = "/var/lib/bazarish-alias-relay/relay.key";
 constexpr char kDefaultWebDir[] = "/usr/share/bazarish-alias-relay/web";
+constexpr char kPublicFolder[] = "public";
 constexpr char kRouterDir[] = "i2p";
 constexpr char kDatabaseFile[] = "registry.db";
 constexpr std::chrono::milliseconds kSignalPoll{200};
@@ -45,16 +47,20 @@ constexpr int kMaxPort = 65535;
 
 constexpr char kUsage[]
     = "usage: bazarish-alias-relay [--key <file>] [--master <host.b32.i2p>] [--sam <host:port>]\n"
-      "                            [--admin <fingerprint>] [--state <dir>] [--web <dir>]\n"
+      "                            [--admin <fingerprint>] [--public <port>] [--public-web <dir>]\n"
+      "                            [--state <dir>] [--web <dir>]\n"
       "  --key     the relay's key file; a missing one is made (default %s)\n"
       "  --master  the master's address (default its public address, built in)\n"
       "  --sam     reach I2P through this SAM bridge instead of the built-in router\n"
       "  --admin   the account fingerprint that signs in to the admin page on 127.0.0.1:%d;\n"
       "            without it there is no admin page\n"
+      "  --public  serve the read-only public status page on 127.0.0.1:<port>;\n"
+      "            without it there is no public page\n"
+      "  --public-web  the public page's own files (default the public folder of --web)\n"
       "  --state   where the registry and the router keep their files (default %s)\n"
-      "  --web     the admin page's files (default %s)\n";
+      "  --web     the web pages' files (default %s)\n";
 
-const char* const kOptions[] = {"--key", "--master", "--sam", "--admin", "--state", "--web"};
+const char* const kOptions[] = {"--key", "--master", "--sam", "--admin", "--public", "--public-web", "--state", "--web"};
 
 std::atomic<bool> gStop{false};
 
@@ -95,19 +101,28 @@ std::string valueOr(const std::map<std::string, std::string>& given, const std::
     return found == given.end() ? fallback : found->second;
 }
 
+std::optional<int> portOf(const std::string& text)
+{
+    int port = 0;
+    const char* const end = text.data() + text.size();
+    const auto [last, error] = std::from_chars(text.data(), end, port);
+    if (text.empty() || error != std::errc() || last != end || port <= 0 || port > kMaxPort) {
+        return std::nullopt;
+    }
+    return port;
+}
+
 std::optional<std::pair<std::string, int>> hostPort(const std::string& text)
 {
     const std::size_t colon = text.rfind(':');
     if (colon == std::string::npos || colon == 0) {
         return std::nullopt;
     }
-    int port = 0;
-    const char* const end = text.data() + text.size();
-    const auto [last, error] = std::from_chars(text.data() + colon + 1, end, port);
-    if (error != std::errc() || last != end || port <= 0 || port > kMaxPort) {
+    const std::optional<int> port = portOf(text.substr(colon + 1));
+    if (!port.has_value()) {
         return std::nullopt;
     }
-    return std::make_pair(text.substr(0, colon), port);
+    return std::make_pair(text.substr(0, colon), *port);
 }
 
 i2p::EndpointConfig masterDialer(const std::string& master)
@@ -133,6 +148,14 @@ try {
         std::fprintf(stderr, "--master is a .b32.i2p host\n");
         return kUsageError;
     }
+    std::optional<int> publicPort;
+    if (const auto asked = given->find("--public"); asked != given->end()) {
+        publicPort = portOf(asked->second);
+        if (!publicPort.has_value()) {
+            std::fprintf(stderr, "--public is a port\n");
+            return kUsageError;
+        }
+    }
     const std::string admin = valueOr(*given, "--admin", {});
     if (!admin.empty() && !isFingerprint(admin)) {
         std::fprintf(stderr, "--admin is an account fingerprint\n");
@@ -151,6 +174,9 @@ try {
     }
     const fs::path stateDir(valueOr(*given, "--state", kDefaultStateDir));
     const fs::path webDir(valueOr(*given, "--web", kDefaultWebDir));
+    const auto publicWebGiven = given->find("--public-web");
+    const fs::path publicWeb
+        = publicWebGiven == given->end() ? webDir / kPublicFolder : fs::path(publicWebGiven->second);
     fs::create_directories(stateDir);
 
     const RelayKey key = loadOrMakeRelayKey(valueOr(*given, "--key", kDefaultKeyFile));
@@ -193,6 +219,19 @@ try {
         adminServer->start();
     }
 
+    std::optional<PublicPage> publicPage;
+    std::optional<http::Server> publicServer;
+    if (publicPort.has_value()) {
+        publicPage.emplace(publicWeb, registry, mirror, kPollPeriod, unixNow);
+        http::Server::Options publicOptions;
+        publicOptions.host = kLocalHost;
+        publicOptions.port = *publicPort;
+        publicOptions.denyFraming = true;
+        publicServer.emplace(publicOptions);
+        publicPage->mount(*publicServer);
+        publicServer->start();
+    }
+
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
     log::info("relay: {} serves head {}, master {}", address, registry.head().seq, master);
@@ -201,11 +240,17 @@ try {
     } else {
         log::info("relay: no --admin, no admin page");
     }
+    if (publicServer.has_value()) {
+        log::info("relay: public page on {}:{}", kLocalHost, *publicPort);
+    }
     mirror.start();
     while (!gStop) {
         std::this_thread::sleep_for(kSignalPoll);
     }
     mirror.stop();
+    if (publicServer.has_value()) {
+        publicServer->stop();
+    }
     if (adminServer.has_value()) {
         adminServer->stop();
     }

@@ -19,6 +19,7 @@ constexpr int kConflict = 409;
 Mirror::Mirror(Registry& registry, MasterFetch master, const std::chrono::seconds period, Clock clock)
     : registry_(registry), master_(std::move(master)), period_(period), clock_(std::move(clock))
 {
+    status_.lastContact = registry_.masterContact();
 }
 
 Mirror::~Mirror()
@@ -61,6 +62,7 @@ void Mirror::pollOnce()
         log::warn("relay: the master is out of reach: {}", status_.lastError);
         return;
     }
+    registry_.noteMasterContact(now);
     {
         const std::lock_guard lock(mutex_);
         status_.lastContact = now;

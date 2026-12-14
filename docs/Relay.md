@@ -65,7 +65,8 @@ relay does not have 409, and any request before the first head 503.
 
 ```
 bazarish-alias-relay [--key <file>] [--master <host.b32.i2p>] [--sam <host:port>]
-                     [--admin <fingerprint>] [--state <dir>] [--web <dir>]
+                     [--admin <fingerprint>] [--public <port>] [--public-web <dir>]
+                     [--state <dir>] [--web <dir>]
 ```
 
 | Option | Default |
@@ -74,6 +75,8 @@ bazarish-alias-relay [--key <file>] [--master <host.b32.i2p>] [--sam <host:port>
 | `--master` | the master's public address, built in; a relay the master's operator agreed with takes the sync address the operator gave it |
 | `--sam` | none: the relay runs its own I2P router; with it the relay uses that SAM bridge |
 | `--admin` | none: no admin page; with it the account of that fingerprint signs in at `http://127.0.0.1:8466/` |
+| `--public` | none: no public page; with it the public status page answers on `127.0.0.1:<port>` |
+| `--public-web` | the `public` folder of `--web` |
 | `--state` | `/var/lib/bazarish-alias-relay` |
 | `--web` | `/usr/share/bazarish-alias-relay/web` |
 
@@ -91,6 +94,25 @@ the last head was taken in, the router's state, the memory and disk the relay
 uses, the requests served by kind, and the log newest first, fifty entries a
 page: index, time, kind, the first 8 bytes of the slot hash or token key id in
 hex, and the term or value.
+
+## Public page
+
+Only with `--public`, on `127.0.0.1:<port>`; the operator puts it behind a web
+server or an I2P server tunnel. Read-only, with no sign-in. It shows whether the
+master answers and when it last did, whether the chain checks out, the time of
+the last head, the number of active names and the number of account cells, and
+nothing about the host or the requests.
+
+The page has its own folder, `--public-web`: `page.html` is the template,
+`messages.json` holds its texts, and every other file there is served at
+`/<name>`. Swapping the folder changes the look without touching the relay. The
+languages are those of `messages.json`: `?lang=<code>` picks one for one view,
+`/lang/<code>` keeps it in a cookie, and without either it is the first one. A
+text missing in any language, or a placeholder the folder's template names
+that no text fills, stops the relay at start.
+
+The time of the master's last answer is kept in the relay's database, so it
+survives a restart.
 
 ## Files
 

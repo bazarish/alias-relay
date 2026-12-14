@@ -9,7 +9,8 @@ Clients reach it at `<address>#<fingerprint>` through a channel sealed to its
 node key; a relay that shows another key is refused. The relay runs its own I2P
 router, or uses a SAM bridge with `--sam`. With `--admin <fingerprint>` it has an
 admin page on 127.0.0.1:8466 for that account alone: the chain, the master, the
-memory and disk, the requests and the log. Options and files are in
+memory and disk, the requests and the log. With `--public <port>` it serves a read-only
+public status page on 127.0.0.1 at that port. Options and files are in
 `docs/Relay.md`.
 
 ## Build
