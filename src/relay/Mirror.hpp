@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace bazarish::registry {
 
@@ -22,19 +23,34 @@ struct MasterAnswer {
 
 using MasterFetch = std::function<MasterAnswer(const std::string& target)>;
 
+struct MirrorSource {
+    std::string name;
+    bool master = false;
+    MasterFetch fetch;
+};
+
+// A relay with a link of its own leans on the shared list after this long without the master on it.
+inline constexpr std::uint64_t kSharedAfterSeconds = 3600;
+
 struct MirrorStatus {
     std::optional<std::uint64_t> lastContact;
     std::optional<std::uint64_t> lastApplied;
     std::optional<std::uint64_t> stuckAtSeq;
     std::string stuckReason;
     std::string lastError;
+    // Nodes of the shared list, the master aside, that answered the last round that asked them.
+    std::optional<std::size_t> peersAnswering;
+    std::size_t peersKnown = 0;
+    std::string lastSource;
 };
 
 class Mirror {
 public:
     using Clock = std::function<std::uint64_t()>;
 
-    Mirror(Registry& registry, MasterFetch master, std::chrono::seconds period, Clock clock);
+    // Without a link of its own the relay follows the shared list: the master's public address and the other relays.
+    Mirror(Registry& registry, std::optional<MirrorSource> link, std::vector<MirrorSource> shared,
+        std::chrono::seconds period, Clock clock);
     ~Mirror();
     Mirror(const Mirror&) = delete;
     Mirror& operator=(const Mirror&) = delete;
@@ -46,9 +62,15 @@ public:
 
 private:
     void run(const std::stop_token& stop);
+    bool pollFrom(const MirrorSource& source, std::uint64_t now);
+    void pollShared(std::uint64_t now);
+    void noteError(const std::string& error);
 
     Registry& registry_;
-    MasterFetch master_;
+    const std::optional<MirrorSource> link_;
+    const std::vector<MirrorSource> shared_;
+    std::uint64_t linkContact_ = 0;
+    std::size_t round_ = 0;
     std::chrono::seconds period_;
     Clock clock_;
     mutable std::mutex mutex_;

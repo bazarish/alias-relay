@@ -25,6 +25,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -35,6 +36,7 @@ using namespace bazarish::registry;
 constexpr char kLocalHost[] = "127.0.0.1";
 constexpr int kAdminPort = 8466;
 constexpr std::chrono::seconds kPollPeriod{30};
+constexpr char kSharedListName[] = "the built-in master and relays";
 constexpr char kDefaultStateDir[] = "/var/lib/bazarish-alias-relay";
 constexpr char kDefaultKeyFile[] = "/var/lib/bazarish-alias-relay/relay.key";
 constexpr char kDefaultWebDir[] = "/usr/share/bazarish-alias-relay/web";
@@ -50,7 +52,8 @@ constexpr char kUsage[]
       "                            [--admin <fingerprint>] [--public <port>] [--public-web <dir>]\n"
       "                            [--state <dir>] [--web <dir>]\n"
       "  --key     the relay's key file; a missing one is made (default %s)\n"
-      "  --master  the master's address (default its public address, built in)\n"
+      "  --master  the master's sync address given by its operator; without it the relay follows the built-in\n"
+      "            master and relays, and with it it turns to them after an hour without the master\n"
       "  --sam     reach I2P through this SAM bridge instead of the built-in router\n"
       "  --admin   the account fingerprint that signs in to the admin page on 127.0.0.1:%d;\n"
       "            without it there is no admin page\n"
@@ -125,13 +128,28 @@ std::optional<std::pair<std::string, int>> hostPort(const std::string& text)
     return std::make_pair(text.substr(0, colon), *port);
 }
 
-i2p::EndpointConfig masterDialer(const std::string& master)
+i2p::EndpointConfig dialer(const std::string& target)
 {
     i2p::EndpointConfig config;
     config.privacy = i2p::Privacy::eMax;
     config.published = false;
-    config.target = master;
+    config.target = target;
     return config;
+}
+
+std::vector<MirrorSource> sharedList(i2p::Router& router, const std::string& ownFingerprint)
+{
+    const std::shared_ptr<i2p::Endpoint> endpoint = router.createEndpoint(dialer({}));
+    const auto peers = std::make_shared<peer::Client>(peer::Padding::eNone);
+    std::vector<MirrorSource> sources;
+    for (const std::string& host : builtInHosts()) {
+        const peer::Address address = peer::parseAddress(host);
+        if (address.fingerprint == ownFingerprint) {
+            continue;
+        }
+        sources.push_back(MirrorSource{address.host, host == masterPeerAddress(), nodeOverI2p(endpoint, peers, host)});
+    }
+    return sources;
 }
 
 }  // namespace
@@ -143,8 +161,8 @@ try {
         return usage();
     }
     log::setComponent("alias-relay");
-    const std::string master = valueOr(*given, "--master", kMasterAddress);
-    if (!isB32I2pHost(master)) {
+    const std::string master = valueOr(*given, "--master", {});
+    if (!master.empty() && !isB32I2pHost(master)) {
         std::fprintf(stderr, "--master is a .b32.i2p host\n");
         return kUsageError;
     }
@@ -186,7 +204,11 @@ try {
     routerConfig.dataDir = stateDir / kRouterDir;
     routerConfig.role = i2p::Role::eServer;
     i2p::Router router(routerConfig);
-    Mirror mirror(registry, masterOverI2p(router.createEndpoint(masterDialer(master)), master), kPollPeriod, unixNow);
+    std::optional<MirrorSource> link;
+    if (!master.empty()) {
+        link = MirrorSource{master, true, masterOverI2p(router.createEndpoint(dialer(master)), master)};
+    }
+    Mirror mirror(registry, std::move(link), sharedList(router, key.node->identity.fingerprint()), kPollPeriod, unixNow);
 
     http::Server::Options innerOptions;
     http::Server inner(innerOptions);
@@ -209,7 +231,7 @@ try {
     if (!admin.empty()) {
         assets.emplace(webDir);
         page.emplace(*assets, registry, mirror, stats, kPollPeriod, unixNow,
-            RelayFacts{admin, address, master, stateDir, [&front] { return front.ready(); }});
+            RelayFacts{admin, address, master.empty() ? std::string(kSharedListName) : master, stateDir, [&front] { return front.ready(); }});
         http::Server::Options adminOptions;
         adminOptions.host = kLocalHost;
         adminOptions.port = kAdminPort;

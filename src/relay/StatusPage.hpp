@@ -26,6 +26,7 @@ struct RelayHealth {
 // The master counts as in touch while it answered within this many rounds.
 inline constexpr std::uint64_t kSilentRounds = 3;
 
+std::string peersText(const MirrorStatus& status);
 RelayHealth healthOf(const MirrorStatus& status, std::uint64_t now, std::chrono::seconds period);
 
 struct RelayFacts {

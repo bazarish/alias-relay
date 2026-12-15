@@ -98,6 +98,20 @@ std::string PublicPage::contactText(const MirrorStatus& status, const std::uint6
     return "<bdi>" + htmlEscape(utcText(*status.lastContact)) + "</bdi><br>" + htmlEscape(ago);
 }
 
+std::string PublicPage::masterText(const RelayHealth& health, const MirrorStatus& status, const std::string& lang) const
+{
+    if (health.masterOk) {
+        return "{{t.master.online}}";
+    }
+    if (!status.peersAnswering.has_value()) {
+        return "{{t.master.silent}}";
+    }
+    if (*status.peersAnswering == 0) {
+        return "{{t.master.silent.alone}}";
+    }
+    return htmlEscape(messages_.text("master.silent.peers", lang, {std::to_string(*status.peersAnswering)}));
+}
+
 std::string PublicPage::render(const std::string& lang)
 {
     const std::uint64_t now = clock_();
@@ -122,7 +136,7 @@ std::string PublicPage::render(const std::string& lang)
         {"languageItems", languageItems(lang)},
         {"verdict", verdict},
         {"verdictClass", verdictClass},
-        {"master", health.masterOk ? "{{t.master.online}}" : "{{t.master.silent}}"},
+        {"master", masterText(health, status, lang)},
         {"masterClass", health.masterOk ? "is-ok" : "is-waiting"},
         {"contact", contactText(status, now, lang)},
         {"registry", health.chainOk ? "{{t.registry.checked}}" : "{{t.registry.stopped}}"},

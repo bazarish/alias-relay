@@ -93,6 +93,20 @@
       "zh": "无响应",
       "ar": "لا تجيب"
     },
+    "master.silent.peers": {
+      "en": "not answering; in touch with {0} nodes of the shared list",
+      "ru": "недоступен, есть связь с узлами из общего списка: {0}",
+      "es": "no responde; hay conexión con {0} nodos de la lista común",
+      "zh": "无响应；与公共列表中的 {0} 个节点保持连接",
+      "ar": "لا تجيب؛ يوجد اتصال مع {0} من عقد القائمة المشتركة"
+    },
+    "master.silent.alone": {
+      "en": "not answering; no other node answers either",
+      "ru": "недоступен, связи с другими узлами также нет",
+      "es": "no responde; ningún otro nodo responde tampoco",
+      "zh": "无响应；其他节点也没有响应",
+      "ar": "لا تجيب؛ ولا تجيب أي عقدة أخرى أيضًا"
+    },
     "fact.contact": {
       "en": "Last answer from the master",
       "ru": "Последний ответ мастера",

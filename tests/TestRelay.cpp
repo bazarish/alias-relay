@@ -13,7 +13,10 @@
 #include "bazarish/RegistryCbor.hpp"
 
 #include <atomic>
+#include <cstdio>
 #include <filesystem>
+#include <optional>
+#include <vector>
 
 using namespace registrykit;
 
@@ -46,6 +49,9 @@ struct FakeMaster {
             request.method = "GET";
             request.target = target;
             request.path = target.substr(0, target.find('?'));
+            if (target.starts_with("/api/update")) {
+                ++updates;
+            }
             const http::Response response = api.answer(request);
             answer.status = response.status;
             answer.body = response.body;
@@ -55,6 +61,7 @@ struct FakeMaster {
 
     ReadApi& api;
     std::atomic<bool> online{true};
+    std::atomic<int> updates{0};
 };
 
 struct Stand {
@@ -65,7 +72,16 @@ struct Stand {
     RequestStats masterStats;
     ReadApi masterApi{published, masterStats, testNow};
     FakeMaster proxy{masterApi};
-    Mirror mirror{relayed, proxy.fetch(), kPeriod, testNow};
+    Mirror mirror{relayed, MirrorSource{kMasterName, true, proxy.fetch()}, {}, kPeriod, testNow};
+};
+
+// Another node of the shared list: its own registry, read through its own read API.
+struct Node {
+    Node(const std::filesystem::path& file, Publisher& master) : registry(file, publicKeyOf(master.root)) {}
+    Registry registry;
+    RequestStats stats;
+    ReadApi api{registry, stats, testNow};
+    FakeMaster proxy{api};
 };
 
 void grantOne(Stand& stand, const std::string& name)
@@ -113,7 +129,7 @@ void checkMirrorFollows()
 
     const std::optional<std::uint64_t> contact = stand.mirror.status().lastContact;
     CHECK(contact.has_value() && *contact < testNow());
-    const Mirror restarted{stand.relayed, stand.proxy.fetch(), kPeriod, testNow};
+    const Mirror restarted{stand.relayed, MirrorSource{kMasterName, true, stand.proxy.fetch()}, {}, kPeriod, testNow};
     CHECK(restarted.status().lastContact == contact);
 }
 
@@ -138,7 +154,7 @@ void checkMirrorStopsOnForgery()
     RequestStats stats;
     ReadApi forgedApi(forged, stats, testNow);
     FakeMaster forgedMaster(forgedApi);
-    Mirror misled(stand.relayed, forgedMaster.fetch(), kPeriod, testNow);
+    Mirror misled(stand.relayed, MirrorSource{kMasterName, true, forgedMaster.fetch()}, {}, kPeriod, testNow);
     misled.pollOnce();
     CHECK(misled.status().stuckAtSeq.has_value());
     CHECK(!healthOf(misled.status(), testNow(), kPeriod).chainOk);
@@ -149,6 +165,108 @@ void checkMirrorStopsOnForgery()
     CHECK(stand.relayed.head() == good);
     stand.mirror.pollOnce();
     CHECK(stand.relayed.head() == stand.published.head());
+}
+
+void checkSharedList()
+{
+    Stand stand;
+    Node near(stand.dir.path() / "near.db", stand.master);
+    Node far(stand.dir.path() / "far.db", stand.master);
+    Mirror nearMirror{near.registry, MirrorSource{kMasterName, true, stand.proxy.fetch()}, {}, kPeriod, testNow};
+    const auto shared = [&]() {
+        return std::vector<MirrorSource>{MirrorSource{kMasterName, true, stand.proxy.fetch()},
+            MirrorSource{"near", false, near.proxy.fetch()}, MirrorSource{"far", false, far.proxy.fetch()}};
+    };
+    Registry follower(stand.dir.path() / "follower.db", publicKeyOf(stand.master.root));
+    Mirror mirror{follower, std::nullopt, shared(), kPeriod, testNow};
+
+    grantOne(stand, "ivan");
+    nearMirror.pollOnce();
+    stand.proxy.online = false;
+    mirror.pollOnce();
+    CHECK(follower.head() == stand.published.head());
+    CHECK(mirror.status().lastSource == "near");
+    CHECK(mirror.status().peersAnswering == std::optional<std::size_t>(2));
+    CHECK(mirror.status().peersKnown == 2);
+    CHECK(peersText(mirror.status()) == "in touch with 2 of 2 nodes of the shared list");
+
+    stand.proxy.online = true;
+    grantOne(stand, "jana");
+    nearMirror.pollOnce();
+    const int masterUpdates = stand.proxy.updates.load();
+    mirror.pollOnce();
+    CHECK(follower.head() == stand.published.head());
+    CHECK(stand.proxy.updates.load() == masterUpdates);
+    CHECK(mirror.status().lastContact == std::optional<std::uint64_t>(testNow()));
+
+    grantOne(stand, "karl");
+    mirror.pollOnce();
+    CHECK(follower.head() == stand.published.head());
+    CHECK(mirror.status().lastSource == kMasterName);
+
+    stand.proxy.online = false;
+    near.proxy.online = false;
+    far.proxy.online = false;
+    gNow += kSilentRounds * kPeriod.count() + kStep;
+    mirror.pollOnce();
+    CHECK(mirror.status().peersAnswering == std::optional<std::size_t>(0));
+    CHECK(peersText(mirror.status()) == "no other node answers either");
+
+    near.proxy.online = true;
+    stand.proxy.online = true;
+    grantOne(stand, "lena");
+    nearMirror.pollOnce();
+    stand.proxy.online = false;
+    const MasterFetch liar = [&near](const std::string& target) {
+        MasterAnswer answer = near.proxy.fetch()(target);
+        if (target.starts_with("/api/update")) {
+            answer.body = "not an update";
+        }
+        return answer;
+    };
+    Mirror misled{follower, std::nullopt, {MirrorSource{"liar", false, liar}}, kPeriod, testNow};
+    misled.pollOnce();
+    CHECK(!misled.status().stuckAtSeq.has_value());
+    CHECK(!misled.status().lastError.empty());
+    CHECK(follower.head().seq < stand.published.head().seq);
+    std::printf("TestRelay: a relay follows the shared list and a lying node does not stop it\n");
+}
+
+void checkLinkFallsBack()
+{
+    Stand stand;
+    Node near(stand.dir.path() / "near.db", stand.master);
+    Mirror nearMirror{near.registry, MirrorSource{kMasterName, true, stand.proxy.fetch()}, {}, kPeriod, testNow};
+    RequestStats linkStats;
+    ReadApi linkApi{stand.published, linkStats, testNow};
+    FakeMaster link{linkApi};
+    Registry follower(stand.dir.path() / "follower.db", publicKeyOf(stand.master.root));
+    Mirror mirror{follower, MirrorSource{"sync", true, link.fetch()},
+        {MirrorSource{kMasterName, true, stand.proxy.fetch()}, MirrorSource{"near", false, near.proxy.fetch()}},
+        kPeriod, testNow};
+
+    grantOne(stand, "mira");
+    nearMirror.pollOnce();
+    stand.proxy.online = false;
+    link.online = false;
+    mirror.pollOnce();
+    CHECK(follower.head().seq == 0);
+    CHECK(!mirror.status().peersAnswering.has_value());
+    CHECK(peersText(mirror.status()) == "the shared list is not asked yet");
+
+    gNow += kSharedAfterSeconds + kStep;
+    mirror.pollOnce();
+    CHECK(follower.head() == stand.published.head());
+    CHECK(mirror.status().lastSource == "near");
+    CHECK(mirror.status().peersAnswering == std::optional<std::size_t>(1));
+
+    link.online = true;
+    grantOne(stand, "nora");
+    mirror.pollOnce();
+    CHECK(follower.head() == stand.published.head());
+    CHECK(mirror.status().lastSource == "sync");
+    CHECK(!mirror.status().peersAnswering.has_value());
+    std::printf("TestRelay: a relay with its own link turns to the shared list after an hour and back\n");
 }
 
 void checkReadApi()
@@ -331,6 +449,8 @@ int main()
 try {
     checkMirrorFollows();
     checkMirrorStopsOnForgery();
+    checkSharedList();
+    checkLinkFallsBack();
     checkReadApi();
     checkStatusPage();
     checkPublicPage();

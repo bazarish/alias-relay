@@ -5,7 +5,9 @@
 Every head the master publishes reaches a relay as an update: the signed head,
 the log entries added since the relay's head, every leaf and every cell changed
 since then. The relay takes the update only when all of this holds, and
-otherwise keeps serving its last head and reports itself stopped:
+otherwise keeps serving its last head. An update from the master that fails
+stops the relay; one from another relay is refused, noted as that node's error,
+and the relay goes on:
 
 - the head key is certified by the registry root for the head's time, and the
   head is signed by it;
@@ -32,6 +34,22 @@ otherwise keeps serving its last head and reports itself stopped:
 
 A head of an earlier master epoch is refused like any other failed check, and
 the relay stops on it.
+
+## Where a relay takes updates
+
+Without `--master` the relay follows the shared list: the master's public
+address and the relays built into the client, itself aside. Every 30 seconds it
+asks each of them for its head over the node channel, then takes the update
+from the one with the newest head, a relay before the master when their heads
+are equal. Every head is the master's, so it is checked the same way wherever
+it comes from.
+
+With `--master` the relay takes updates only from that address, the master's
+sync address its operator gave. After an hour without an answer there it also
+follows the shared list, and it keeps asking the sync address every 30 seconds;
+once it answers, the relay is back on it alone.
+
+The node channel carries at most 64 MiB in one answer, the sync address 256 MiB.
 
 ## Read API
 
@@ -74,7 +92,7 @@ bazarish-alias-relay [--key <file>] [--master <host.b32.i2p>] [--sam <host:port>
 | Option | Default |
 |---|---|
 | `--key` | `/var/lib/bazarish-alias-relay/relay.key`; a missing file is made, and a file that cannot be written stops the relay |
-| `--master` | the master's public address, built in; a relay the master's operator agreed with takes the sync address the operator gave it |
+| `--master` | none: the relay follows the shared list; with it the relay takes updates from that sync address and turns to the shared list after an hour without it |
 | `--sam` | none: the relay runs its own I2P router; with it the relay uses that SAM bridge |
 | `--admin` | none: no admin page; with it the account of that fingerprint signs in at `http://127.0.0.1:8466/` |
 | `--public` | none: no public page; with it the public status page answers on `127.0.0.1:<port>` |
@@ -84,15 +102,15 @@ bazarish-alias-relay [--key <file>] [--master <host.b32.i2p>] [--sam <host:port>
 
 The key file holds the relay's node key, whose fingerprint clients pin, and its
 I2P destination. At start the relay logs its name, `<address>#<fingerprint>`:
-that is what a client is built with. The relay asks the master for an update
-every 30 seconds over its own I2P path.
+that is what a client is built with.
 
 ## Admin page
 
 Only with `--admin`, on 127.0.0.1:8466. Signing in takes a challenge signed with
 the account key of that fingerprint; any other key is refused and logged. The
-page shows whether the chain checks out, whether the master answers and when
-the last head was taken in, the router's state, the memory and disk the relay
+page shows whether the chain checks out, whether the master answers, when the
+last head was taken in and from which node, and while the master is silent how
+many nodes of the shared list answer or that none does, the router's state, the memory and disk the relay
 uses, the requests served by kind, and the log newest first, fifty entries a
 page: index, time, kind, the first 8 bytes of the slot hash or token key id in
 hex, and the term or value.
@@ -101,7 +119,8 @@ hex, and the term or value.
 
 Only with `--public`, on `127.0.0.1:<port>`; the operator puts it behind a web
 server or an I2P server tunnel. Read-only, with no sign-in. It shows whether the
-master answers and when it last did, whether the chain checks out, the time of
+master answers and when it last did, while it is silent how many nodes of the
+shared list answer or that none does, whether the chain checks out, the time of
 the last head, the number of active names and the number of account cells, and
 nothing about the host or the requests.
 

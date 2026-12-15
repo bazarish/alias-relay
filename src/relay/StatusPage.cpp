@@ -177,6 +177,18 @@ DiskUse diskUse(const std::filesystem::path& stateDir)
     return DiskUse{held, space.available, space.capacity};
 }
 
+std::string peersText(const MirrorStatus& status)
+{
+    if (!status.peersAnswering.has_value()) {
+        return "the shared list is not asked yet";
+    }
+    if (*status.peersAnswering == 0) {
+        return "no other node answers either";
+    }
+    return "in touch with " + std::to_string(*status.peersAnswering) + " of " + std::to_string(status.peersKnown)
+        + " nodes of the shared list";
+}
+
 RelayHealth healthOf(const MirrorStatus& status, const std::uint64_t now, const std::chrono::seconds period)
 {
     const std::uint64_t silence = kSilentRounds * static_cast<std::uint64_t>(period.count());
@@ -296,6 +308,7 @@ std::string StatusPage::render()
         {"chain", health.chainOk ? "converges, every head checked" : htmlEscape(status.stuckReason)},
         {"chainClass", health.chainOk ? "ok" : "err"},
         {"master", (health.masterOk ? "in touch, last answer " : "silent, last answer ") + ago(status.lastContact)
+            + (health.masterOk ? std::string() : "; " + peersText(status))
             + (status.lastError.empty() ? std::string() : " (" + htmlEscape(status.lastError) + ")")},
         {"masterClass", health.masterOk ? "ok" : "warn"},
         {"headSeq", std::to_string(head.seq)},
@@ -309,7 +322,7 @@ std::string StatusPage::render()
         {"masterAddress", htmlEscape(facts_.master)},
         {"router", facts_.routerReady() ? "ready" : "building tunnels"},
         {"routerClass", facts_.routerReady() ? "ok" : "warn"},
-        {"lastApplied", ago(status.lastApplied)},
+        {"lastApplied", ago(status.lastApplied) + (status.lastSource.empty() ? std::string() : " from " + htmlEscape(status.lastSource))},
         {"memory", mib(memory.residentBytes) + " now, " + mib(memory.peakBytes) + " at most, of " + mib(memory.totalBytes)},
         {"disk", mib(disk.stateBytes) + " held, " + mib(disk.freeBytes) + " free of " + mib(disk.totalBytes)},
     };

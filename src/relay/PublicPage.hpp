@@ -4,6 +4,7 @@
 #include "Messages.hpp"
 #include "Mirror.hpp"
 #include "Registry.hpp"
+#include "StatusPage.hpp"
 
 #include "bazarish/HttpServer.hpp"
 #include "bazarish/WebAssets.hpp"
@@ -29,6 +30,7 @@ public:
 private:
     std::string languageItems(const std::string& lang) const;
     std::string contactText(const MirrorStatus& status, std::uint64_t now, const std::string& lang) const;
+    std::string masterText(const RelayHealth& health, const MirrorStatus& status, const std::string& lang) const;
 
     WebAssets assets_;
     const Messages messages_;

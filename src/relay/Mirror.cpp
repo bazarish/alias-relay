@@ -4,6 +4,7 @@
 #include "bazarish/Log.hpp"
 #include "bazarish/StopWake.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace bazarish::registry {
@@ -13,13 +14,18 @@ namespace {
 constexpr int kOk = 200;
 constexpr int kNoContent = 204;
 constexpr int kConflict = 409;
+constexpr int kUnavailable = 503;
 
 }  // namespace
 
-Mirror::Mirror(Registry& registry, MasterFetch master, const std::chrono::seconds period, Clock clock)
-    : registry_(registry), master_(std::move(master)), period_(period), clock_(std::move(clock))
+Mirror::Mirror(Registry& registry, std::optional<MirrorSource> link, std::vector<MirrorSource> shared,
+    const std::chrono::seconds period, Clock clock)
+    : registry_(registry), link_(std::move(link)), shared_(std::move(shared)), period_(period), clock_(std::move(clock))
 {
     status_.lastContact = registry_.masterContact();
+    status_.peersKnown = static_cast<std::size_t>(
+        std::count_if(shared_.begin(), shared_.end(), [](const MirrorSource& source) { return !source.master; }));
+    linkContact_ = status_.lastContact.value_or(clock_());
 }
 
 Mirror::~Mirror()
@@ -52,48 +58,140 @@ void Mirror::run(const std::stop_token& stop)
 
 void Mirror::pollOnce()
 {
-    const Head current = registry_.head();
-    const MasterAnswer response = master_("/api/update?since=" + std::to_string(current.seq));
     const std::uint64_t now = clock_();
-    if (!response.error.empty()
-        || (response.status != kOk && response.status != kNoContent && response.status != kConflict)) {
-        const std::lock_guard lock(mutex_);
-        status_.lastError = response.error.empty() ? "master answered " + std::to_string(response.status) : response.error;
-        log::warn("relay: the master is out of reach: {}", status_.lastError);
-        return;
+    if (link_.has_value()) {
+        if (pollFrom(*link_, now)) {
+            linkContact_ = now;
+            const std::lock_guard lock(mutex_);
+            status_.peersAnswering.reset();
+            return;
+        }
+        if (now < linkContact_ + kSharedAfterSeconds) {
+            const std::lock_guard lock(mutex_);
+            status_.peersAnswering.reset();
+            return;
+        }
     }
-    registry_.noteMasterContact(now);
+    pollShared(now);
+}
+
+void Mirror::noteError(const std::string& error)
+{
+    const std::lock_guard lock(mutex_);
+    status_.lastError = error;
+    log::warn("relay: {}", error);
+}
+
+bool Mirror::pollFrom(const MirrorSource& source, const std::uint64_t now)
+{
+    const Head current = registry_.head();
+    const MasterAnswer response = source.fetch("/api/update?since=" + std::to_string(current.seq));
+    if (!response.error.empty()
+        || (response.status != kOk && response.status != kNoContent && response.status != kConflict
+            && response.status != kUnavailable)) {
+        noteError(source.name + " is out of reach: "
+            + (response.error.empty() ? "answered " + std::to_string(response.status) : response.error));
+        return false;
+    }
+    if (source.master) {
+        registry_.noteMasterContact(now);
+    }
     {
         const std::lock_guard lock(mutex_);
-        status_.lastContact = now;
+        if (source.master) {
+            status_.lastContact = now;
+        }
         status_.lastError.clear();
     }
+    if (response.status == kUnavailable) {
+        noteError(source.name + " is busy");
+        return true;
+    }
     if (response.status == kConflict) {
+        const std::string reason = source.name + " does not know this node's head " + std::to_string(current.seq);
+        if (!source.master) {
+            noteError(reason);
+            return true;
+        }
         const std::lock_guard lock(mutex_);
         status_.stuckAtSeq = current.seq;
-        status_.stuckReason = "the master does not know this node's head " + std::to_string(current.seq);
-        log::error("relay: stuck: {}", status_.stuckReason);
-        return;
+        status_.stuckReason = reason;
+        log::error("relay: stuck: {}", reason);
+        return true;
     }
     if (response.status == kNoContent) {
-        const std::lock_guard lock(mutex_);
-        status_.stuckAtSeq.reset();
-        status_.stuckReason.clear();
-        return;
+        if (source.master) {
+            const std::lock_guard lock(mutex_);
+            status_.stuckAtSeq.reset();
+            status_.stuckReason.clear();
+        }
+        return true;
     }
     try {
         const Update update = decodeUpdate(Bytes(response.body.begin(), response.body.end()));
         registry_.apply(update, now);
         const std::lock_guard lock(mutex_);
         status_.lastApplied = now;
+        status_.lastSource = source.name;
         status_.stuckAtSeq.reset();
         status_.stuckReason.clear();
-        log::info("relay: head {} taken in", registry_.head().seq);
+        log::info("relay: head {} taken in from {}", registry_.head().seq, source.name);
     } catch (const std::exception& refusal) {
+        if (!source.master) {
+            noteError(source.name + " sent an update that does not check out: " + refusal.what());
+            return true;
+        }
         const std::lock_guard lock(mutex_);
         status_.stuckAtSeq = current.seq;
         status_.stuckReason = refusal.what();
         log::error("relay: stuck at head {}: {}", current.seq, status_.stuckReason);
+    }
+    return true;
+}
+
+void Mirror::pollShared(const std::uint64_t now)
+{
+    const std::uint64_t current = registry_.head().seq;
+    std::size_t answering = 0;
+    const MirrorSource* best = nullptr;
+    std::uint64_t bestSeq = current;
+    const std::size_t count = shared_.size();
+    for (std::size_t step = 0; step < count; ++step) {
+        const MirrorSource& source = shared_[(round_ + step) % count];
+        const MasterAnswer answer = source.fetch("/api/head");
+        if (!answer.error.empty() || (answer.status != kOk && answer.status != kUnavailable)) {
+            continue;
+        }
+        if (source.master) {
+            registry_.noteMasterContact(now);
+            const std::lock_guard lock(mutex_);
+            status_.lastContact = now;
+        } else {
+            ++answering;
+        }
+        if (answer.status != kOk) {
+            continue;
+        }
+        std::uint64_t seq = 0;
+        try {
+            seq = decodeHead(decodeSignedHead(Bytes(answer.body.begin(), answer.body.end())).head).seq;
+        } catch (const std::exception& bad) {
+            noteError(source.name + " named a head that does not read: " + bad.what());
+            continue;
+        }
+        const bool better = seq > bestSeq || (seq == bestSeq && best != nullptr && best->master && !source.master);
+        if (better) {
+            best = &source;
+            bestSeq = seq;
+        }
+    }
+    ++round_;
+    {
+        const std::lock_guard lock(mutex_);
+        status_.peersAnswering = answering;
+    }
+    if (best != nullptr) {
+        (void)pollFrom(*best, now);
     }
 }
 
