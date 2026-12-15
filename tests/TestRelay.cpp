@@ -193,6 +193,17 @@ void checkReadApi()
     CHECK(get("/api/slot/0/" + toHex(gina.slot.id)).status == 400);
     CHECK(get("/api/slot/17/" + toHex(gina.slot.id)).status == 400);
     CHECK(get("/api/update?since=999").status == 409);
+    const auto wholeHeadSeq = [&get]() {
+        const http::ClientResponse whole = get("/api/update?since=0");
+        CHECK(whole.status == 200);
+        return decodeHead(decodeUpdate(Bytes(whole.body.begin(), whole.body.end())).head.head).seq;
+    };
+    CHECK(get("/api/update?since=0").body == get("/api/update?since=0").body);
+    CHECK(wholeHeadSeq() == stand.relayed.head().seq);
+    grantOne(stand, "hugo");
+    stand.mirror.pollOnce();
+    CHECK(wholeHeadSeq() == stand.relayed.head().seq);
+    CHECK(stand.relayed.slotCount() == 2);
     CHECK(get("/api/nothing").status == 404);
 
     const std::map<std::string, RequestStats::Count> counts = stats.counts(testNow());

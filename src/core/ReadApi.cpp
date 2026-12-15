@@ -165,15 +165,7 @@ http::Response ReadApi::route(const http::Request& request, std::string& kind)
         return cbor(canonicalCbor(answer));
     }
     if (kind == "update" && tail.empty()) {
-        const std::uint64_t since = numberParam(request, "since");
-        if (since == registry_.head().seq) {
-            return plain(kNoContent, "");
-        }
-        const std::optional<Update> update = registry_.updateSince(since);
-        if (!update.has_value()) {
-            return plain(kConflict, "that head is not one of this node's");
-        }
-        return cbor(encodeUpdate(*update));
+        return update(numberParam(request, "since"));
     }
     if (kind == "keys" && tail.empty()) {
         nlohmann::json keys = nlohmann::json::array();
@@ -191,6 +183,43 @@ http::Response ReadApi::route(const http::Request& request, std::string& kind)
     }
     kind = "unknown";
     return plain(kNotFound, "not here");
+}
+
+http::Response ReadApi::update(const std::uint64_t since)
+{
+    const std::uint64_t headSeq = registry_.head().seq;
+    if (since == headSeq) {
+        return plain(kNoContent, "");
+    }
+    if (since == 0) {
+        std::shared_ptr<const WholeUpdate> whole;
+        {
+            const std::lock_guard lock(wholeMutex_);
+            whole = whole_;
+        }
+        if (whole != nullptr && whole->headSeq == headSeq) {
+            return cbor(whole->body);
+        }
+    }
+    if (building_.fetch_add(1) >= kMaxUpdateBuilds) {
+        building_.fetch_sub(1);
+        return plain(kUnavailable, "busy, ask again later");
+    }
+    struct Building {
+        std::atomic<int>& count;
+        ~Building() { count.fetch_sub(1); }
+    } const building{building_};
+
+    const std::optional<Update> found = registry_.updateSince(since);
+    if (!found.has_value()) {
+        return plain(kConflict, "that head is not one of this node's");
+    }
+    const auto made = std::make_shared<const WholeUpdate>(WholeUpdate{decodeHead(found->head.head).seq, encodeUpdate(*found)});
+    if (since == 0) {
+        const std::lock_guard lock(wholeMutex_);
+        whole_ = made;
+    }
+    return cbor(made->body);
 }
 
 }  // namespace bazarish::registry
