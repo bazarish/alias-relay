@@ -37,7 +37,7 @@ RelayKey loadOrMakeRelayKey(const std::filesystem::path& file)
 
 Bytes signView(const Identity& key, const Head& head, const MirrorStatus& status, const std::uint64_t now)
 {
-    nlohmann::json body = {{"v", kFormatVersion}, {"headSeq", head.seq}, {"headHash", binary(sha256(encodeHead(head)))},
+    nlohmann::json body = {{"v", kFormatVersion}, {"headSeq", head.seq}, {"headHash", binary(keyDigest(encodeHead(head)))},
         {"time", now}};
     if (status.stuckAtSeq.has_value()) {
         body["stuck"] = {{"headSeq", *status.stuckAtSeq}, {"reason", status.stuckReason}};
