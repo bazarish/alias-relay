@@ -8,6 +8,7 @@
 #include "StatusPage.hpp"
 
 #include "bazarish/Address.hpp"
+#include "bazarish/Bytes.hpp"
 #include "bazarish/HttpServer.hpp"
 #include "bazarish/I2p.hpp"
 #include "bazarish/I2pAddress.hpp"
@@ -36,6 +37,7 @@ using namespace bazarish::registry;
 constexpr char kLocalHost[] = "127.0.0.1";
 constexpr int kAdminPort = 8466;
 constexpr std::chrono::seconds kPollPeriod{30};
+constexpr std::size_t kNodeIdBytes = 16;
 constexpr char kSharedListName[] = "the built-in master and relays";
 constexpr char kDefaultStateDir[] = "/var/lib/bazarish-alias-relay";
 constexpr char kDefaultKeyFile[] = "/var/lib/bazarish-alias-relay/relay.key";
@@ -137,17 +139,14 @@ i2p::EndpointConfig dialer(const std::string& target)
     return config;
 }
 
-std::vector<MirrorSource> sharedList(i2p::Router& router, const std::string& ownFingerprint)
+std::vector<MirrorSource> sharedList(i2p::Router& router)
 {
     const std::shared_ptr<i2p::Endpoint> endpoint = router.createEndpoint(dialer({}));
     const auto peers = std::make_shared<peer::Client>(peer::Padding::eNone);
     std::vector<MirrorSource> sources;
     for (const std::string& host : builtInHosts()) {
-        const peer::Address address = peer::parseAddress(host);
-        if (address.fingerprint == ownFingerprint) {
-            continue;
-        }
-        sources.push_back(MirrorSource{address.host, host == masterPeerAddress(), nodeOverI2p(endpoint, peers, host)});
+        sources.push_back(
+            MirrorSource{peer::parseAddress(host).host, host == masterPeerAddress(), nodeOverI2p(endpoint, peers, host)});
     }
     return sources;
 }
@@ -208,13 +207,14 @@ try {
     if (!master.empty()) {
         link = MirrorSource{master, true, masterOverI2p(router.createEndpoint(dialer(master)), master)};
     }
-    Mirror mirror(registry, std::move(link), sharedList(router, key.node->identity.fingerprint()), kPollPeriod, unixNow);
+    const std::string node = toHex(randomBytes(kNodeIdBytes));
+    Mirror mirror(registry, std::move(link), sharedList(router), kPollPeriod, unixNow, node);
 
     http::Server::Options innerOptions;
     http::Server inner(innerOptions);
     ReadApi api(registry, stats, unixNow, [&registry, &mirror, &key]() -> std::optional<Bytes> {
         return signView(key.node->identity, registry.head(), mirror.status(), unixNow());
-    });
+    }, node);
     api.mount(inner);
 
     http::Server::Options faceOptions;

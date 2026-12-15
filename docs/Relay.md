@@ -44,6 +44,11 @@ from the one with the newest head, a relay before the master when their heads
 are equal. Every head is the master's, so it is checked the same way wherever
 it comes from.
 
+Each of these requests carries `node=<id>`, an id the relay picks at random
+when it starts. A node that finds its own id there answers 421 ("the asking
+node is this node"); the relay notes that address as itself and asks it no more
+until a restart, and it does not count it among the nodes of the list.
+
 With `--master` the relay takes updates only from that address, the master's
 sync address its operator gave. After an hour without an answer there it also
 follows the shared list, and it keeps asking the sync address every 30 seconds;
@@ -77,7 +82,8 @@ A slot with no leaf comes with a proof that it is absent. A slot is read by its
 length and id together: the state is keyed by both.
 
 Malformed requests get 400, an unknown path 404, an update from a head the
-relay does not have 409, and any request before the first head 503. A node
+relay does not have 409, a request carrying this relay's own `node` id 421,
+and any request before the first head 503. A node
 builds at most two updates at once and answers a third with 503; the update
 since 0 is built once per head and kept.
 

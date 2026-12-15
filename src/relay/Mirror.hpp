@@ -1,6 +1,7 @@
 // Bazarish project (c) 2026
 #pragma once
 
+#include "ReadApi.hpp"
 #include "Registry.hpp"
 
 #include <chrono>
@@ -49,8 +50,9 @@ public:
     using Clock = std::function<std::uint64_t()>;
 
     // Without a link of its own the relay follows the shared list: the master's public address and the other relays.
+    // node goes into every request, so a node of the list that is this relay itself refuses it.
     Mirror(Registry& registry, std::optional<MirrorSource> link, std::vector<MirrorSource> shared,
-        std::chrono::seconds period, Clock clock);
+        std::chrono::seconds period, Clock clock, std::string node = {});
     ~Mirror();
     Mirror(const Mirror&) = delete;
     Mirror& operator=(const Mirror&) = delete;
@@ -65,10 +67,13 @@ private:
     bool pollFrom(const MirrorSource& source, std::uint64_t now);
     void pollShared(std::uint64_t now);
     void noteError(const std::string& error);
+    std::string target(const std::string& path) const;
 
     Registry& registry_;
     const std::optional<MirrorSource> link_;
     const std::vector<MirrorSource> shared_;
+    const std::string node_;
+    std::vector<bool> self_;
     std::uint64_t linkContact_ = 0;
     std::size_t round_ = 0;
     std::chrono::seconds period_;

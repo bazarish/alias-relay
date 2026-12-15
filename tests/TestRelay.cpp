@@ -49,6 +49,7 @@ struct FakeMaster {
             request.method = "GET";
             request.target = target;
             request.path = target.substr(0, target.find('?'));
+            ++asked;
             if (target.starts_with("/api/update")) {
                 ++updates;
             }
@@ -62,6 +63,7 @@ struct FakeMaster {
     ReadApi& api;
     std::atomic<bool> online{true};
     std::atomic<int> updates{0};
+    std::atomic<int> asked{0};
 };
 
 struct Stand {
@@ -230,6 +232,42 @@ void checkSharedList()
     CHECK(!misled.status().lastError.empty());
     CHECK(follower.head().seq < stand.published.head().seq);
     std::printf("TestRelay: a relay follows the shared list and a lying node does not stop it\n");
+}
+
+void checkSelfLeftOut()
+{
+    Stand stand;
+    Node near(stand.dir.path() / "near.db", stand.master);
+    Mirror nearMirror{near.registry, MirrorSource{kMasterName, true, stand.proxy.fetch()}, {}, kPeriod, testNow};
+    Registry follower(stand.dir.path() / "follower.db", publicKeyOf(stand.master.root));
+    RequestStats ownStats;
+    const std::string node = "0123456789abcdef";
+    ReadApi own{follower, ownStats, testNow, {}, node};
+    FakeMaster itself{own};
+    Mirror mirror{follower, std::nullopt,
+        {MirrorSource{kMasterName, true, stand.proxy.fetch()}, MirrorSource{"itself", false, itself.fetch()},
+            MirrorSource{"near", false, near.proxy.fetch()}},
+        kPeriod, testNow, node};
+
+    grantOne(stand, "olga");
+    nearMirror.pollOnce();
+    stand.proxy.online = false;
+    mirror.pollOnce();
+    CHECK(follower.head() == stand.published.head());
+    CHECK(mirror.status().lastSource == "near");
+    CHECK(mirror.status().peersKnown == 1);
+    CHECK(mirror.status().peersAnswering == std::optional<std::size_t>(1));
+    const int askedOnce = itself.asked.load();
+    CHECK(askedOnce == 1);
+    mirror.pollOnce();
+    CHECK(itself.asked.load() == askedOnce);
+
+    http::Request mine;
+    mine.method = "GET";
+    mine.path = "/api/head";
+    mine.target = "/api/head?node=" + node;
+    CHECK(own.answer(mine).status == kMisdirectedStatus);
+    std::printf("TestRelay: a relay finds itself in the shared list and leaves itself out\n");
 }
 
 void checkLinkFallsBack()
@@ -450,6 +488,7 @@ try {
     checkMirrorFollows();
     checkMirrorStopsOnForgery();
     checkSharedList();
+    checkSelfLeftOut();
     checkLinkFallsBack();
     checkReadApi();
     checkStatusPage();

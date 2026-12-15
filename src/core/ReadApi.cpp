@@ -86,8 +86,8 @@ nlohmann::json hashList(const std::vector<Bytes>& hashes)
 }  // namespace
 
 
-ReadApi::ReadApi(Registry& registry, RequestStats& stats, Clock clock, View view)
-    : registry_(registry), stats_(stats), clock_(std::move(clock)), view_(std::move(view))
+ReadApi::ReadApi(Registry& registry, RequestStats& stats, Clock clock, View view, std::string node)
+    : registry_(registry), stats_(stats), clock_(std::move(clock)), view_(std::move(view)), node_(std::move(node))
 {
 }
 
@@ -124,6 +124,9 @@ http::Response ReadApi::route(const http::Request& request, std::string& kind)
     const std::size_t slash = rest.find('/');
     kind = rest.substr(0, slash);
     const std::string tail = slash == std::string::npos ? std::string() : rest.substr(slash + 1);
+    if (!node_.empty() && request.query(kNodeParam) == node_) {
+        return plain(kMisdirectedStatus, "the asking node is this node");
+    }
 
     if (kind == "head" && tail.empty()) {
         const std::optional<SignedHead> head = registry_.signedHead();

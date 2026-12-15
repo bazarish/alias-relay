@@ -19,8 +19,9 @@ constexpr int kUnavailable = 503;
 }  // namespace
 
 Mirror::Mirror(Registry& registry, std::optional<MirrorSource> link, std::vector<MirrorSource> shared,
-    const std::chrono::seconds period, Clock clock)
-    : registry_(registry), link_(std::move(link)), shared_(std::move(shared)), period_(period), clock_(std::move(clock))
+    const std::chrono::seconds period, Clock clock, std::string node)
+    : registry_(registry), link_(std::move(link)), shared_(std::move(shared)), node_(std::move(node)),
+      self_(shared_.size(), false), period_(period), clock_(std::move(clock))
 {
     status_.lastContact = registry_.masterContact();
     status_.peersKnown = static_cast<std::size_t>(
@@ -85,7 +86,11 @@ void Mirror::noteError(const std::string& error)
 bool Mirror::pollFrom(const MirrorSource& source, const std::uint64_t now)
 {
     const Head current = registry_.head();
-    const MasterAnswer response = source.fetch("/api/update?since=" + std::to_string(current.seq));
+    const MasterAnswer response = source.fetch(target("/api/update?since=" + std::to_string(current.seq)));
+    if (response.status == kMisdirectedStatus) {
+        noteError(source.name + " is this relay itself");
+        return false;
+    }
     if (!response.error.empty()
         || (response.status != kOk && response.status != kNoContent && response.status != kConflict
             && response.status != kUnavailable)) {
@@ -157,8 +162,21 @@ void Mirror::pollShared(const std::uint64_t now)
     std::uint64_t bestSeq = current;
     const std::size_t count = shared_.size();
     for (std::size_t step = 0; step < count; ++step) {
-        const MirrorSource& source = shared_[(round_ + step) % count];
-        const MasterAnswer answer = source.fetch("/api/head");
+        const std::size_t at = (round_ + step) % count;
+        if (self_[at]) {
+            continue;
+        }
+        const MirrorSource& source = shared_[at];
+        const MasterAnswer answer = source.fetch(target("/api/head"));
+        if (answer.status == kMisdirectedStatus) {
+            self_[at] = true;
+            const std::lock_guard lock(mutex_);
+            if (!source.master && status_.peersKnown > 0) {
+                --status_.peersKnown;
+            }
+            log::info("relay: {} is this relay itself; it is left out of the shared list", source.name);
+            continue;
+        }
         if (!answer.error.empty() || (answer.status != kOk && answer.status != kUnavailable)) {
             continue;
         }
@@ -193,6 +211,14 @@ void Mirror::pollShared(const std::uint64_t now)
     if (best != nullptr) {
         (void)pollFrom(*best, now);
     }
+}
+
+std::string Mirror::target(const std::string& path) const
+{
+    if (node_.empty()) {
+        return path;
+    }
+    return path + (path.find('?') == std::string::npos ? "?" : "&") + kNodeParam + "=" + node_;
 }
 
 MirrorStatus Mirror::status() const
