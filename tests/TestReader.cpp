@@ -11,6 +11,11 @@ using namespace registrykit;
 
 namespace {
 
+std::shared_ptr<HeadFloor> freshFloor()
+{
+    return std::make_shared<HeadFloor>(0, 0, [](std::uint64_t, std::uint64_t) {});
+}
+
 constexpr std::uint64_t kHour = 60 * 60;
 
 struct Node {
@@ -84,13 +89,13 @@ void checkResolve()
     std::uint64_t now = kStart;
     const std::vector<std::string> hosts = {"master", "relay", "lagging"};
 
-    CHECK_THROWS(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now));
+    CHECK_THROWS(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now, *freshFloor()));
     net.master.step(master.registry, now, [&](Transition& t) {
         t.addEntry(Entry{now, Grant{name.slot, publicKeyOf(owner), priceOf(kFirstPrices, name.slot.length),
             now + kYearSeconds, receipt()}});
     });
     net.sync(lagging, master, now);
-    CHECK(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now).state
+    CHECK(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now, *freshFloor()).state
         == NameState::eNowhere);
 
     now += kHour;
@@ -101,38 +106,38 @@ void checkResolve()
         t.putLeaf(leaf);
     });
     net.sync(relay, master, now);
-    const NameAnswer found = resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now);
+    const NameAnswer found = resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now, *freshFloor());
     CHECK(found.state == NameState::eDescriptor);
     CHECK(found.descriptor == descriptorText());
     CHECK(found.head.head == master.registry.head());
-    CHECK(resolveName(AliasQuery{"alice", "word"}, hosts, net.get(), publicKeyOf(net.master.root), now).state
+    CHECK(resolveName(AliasQuery{"alice", "word"}, hosts, net.get(), publicKeyOf(net.master.root), now, *freshFloor()).state
         == NameState::eNowhere);
-    CHECK(resolveName(AliasQuery{"nobody"}, hosts, net.get(), publicKeyOf(net.master.root), now).state
+    CHECK(resolveName(AliasQuery{"nobody"}, hosts, net.get(), publicKeyOf(net.master.root), now, *freshFloor()).state
         == NameState::eFree);
 
     master.silent = true;
     relay.lying = true;
-    CHECK(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now).state
+    CHECK(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now, *freshFloor()).state
         == NameState::eNowhere);
     lagging.silent = true;
-    CHECK_THROWS(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now));
+    CHECK_THROWS(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now, *freshFloor()));
     master.silent = false;
     relay.lying = false;
     lagging.silent = false;
 
-    CHECK_THROWS(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(Identity::generate()), now));
+    CHECK_THROWS(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(Identity::generate()), now, *freshFloor()));
 
     const std::uint64_t expiry = decodeLeaf(*master.registry.leafBytes(name.slot)).term->expiresAt;
     now = expiry + kHour;
     net.master.step(master.registry, now, [](Transition&) {});
     net.sync(relay, master, now);
     net.sync(lagging, master, now);
-    CHECK(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now).state
+    CHECK(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now, *freshFloor()).state
         == NameState::eNowhere);
     now = expiry + kFreezeSeconds + kHour;
     net.master.step(master.registry, now, [](Transition&) {});
     net.sync(relay, master, now);
-    CHECK(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now).state
+    CHECK(resolveName(AliasQuery{"alice"}, hosts, net.get(), publicKeyOf(net.master.root), now, *freshFloor()).state
         == NameState::eFree);
 }
 
@@ -154,7 +159,7 @@ void checkFork()
     });
     bool conflict = false;
     try {
-        (void)resolveName(AliasQuery{"first"}, {"one", "other"}, net.get(), publicKeyOf(net.master.root), now);
+        (void)resolveName(AliasQuery{"first"}, {"one", "other"}, net.get(), publicKeyOf(net.master.root), now, *freshFloor());
     } catch (const RegistryConflict&) {
         conflict = true;
     }
@@ -167,7 +172,7 @@ void checkFork()
     });
     conflict = false;
     try {
-        (void)resolveName(AliasQuery{"first"}, {"one", "other"}, net.get(), publicKeyOf(net.master.root), now);
+        (void)resolveName(AliasQuery{"first"}, {"one", "other"}, net.get(), publicKeyOf(net.master.root), now, *freshFloor());
     } catch (const RegistryConflict&) {
         conflict = true;
     }
@@ -181,10 +186,10 @@ void checkCell()
     const Holder alice;
     const CellKeys keys = cellKeys(alice.nameSeed);
     net.master.step(master.registry, kStart, [&](Transition& t) { t.putCell(makeCell(keys, 1, kStart, Bytes{9})); });
-    const CellAnswer read = readCell(keys.cellId, {"master"}, net.get(), publicKeyOf(net.master.root), kStart);
+    const CellAnswer read = readCell(keys.cellId, {"master"}, net.get(), publicKeyOf(net.master.root), kStart, *freshFloor());
     CHECK(read.cell.has_value());
     CHECK(openCell(keys.sealSeed, keys.cellId, 1, read.cell->box)->bytes() == Bytes{9});
-    CHECK(!readCell(cellKeys(Holder().nameSeed).cellId, {"master"}, net.get(), publicKeyOf(net.master.root), kStart)
+    CHECK(!readCell(cellKeys(Holder().nameSeed).cellId, {"master"}, net.get(), publicKeyOf(net.master.root), kStart, *freshFloor())
             .cell.has_value());
 }
 
