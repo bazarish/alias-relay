@@ -196,6 +196,27 @@ RelayHealth healthOf(const MirrorStatus& status, const std::uint64_t now, const 
         status.lastContact.has_value() && *status.lastContact + silence >= now};
 }
 
+nlohmann::json relayStatus(const MirrorStatus& status, const std::uint64_t now, const std::chrono::seconds period)
+{
+    const RelayHealth health = healthOf(status, now, period);
+    nlohmann::json out = {{"role", "relay"}, {"master", {{"ok", health.masterOk}}}, {"chain", {{"ok", health.chainOk}}},
+        {"peers", {{"known", status.peersKnown}}}};
+    if (status.lastContact.has_value()) {
+        out["master"]["contact"] = *status.lastContact;
+    }
+    if (status.lastApplied.has_value()) {
+        out["master"]["applied"] = *status.lastApplied;
+    }
+    if (status.stuckAtSeq.has_value()) {
+        out["chain"]["stuckAt"] = *status.stuckAtSeq;
+        out["chain"]["reason"] = status.stuckReason;
+    }
+    if (status.peersAnswering.has_value()) {
+        out["peers"]["answering"] = *status.peersAnswering;
+    }
+    return out;
+}
+
 StatusPage::StatusPage(WebAssets& assets, Registry& registry, const Mirror& mirror, RequestStats& stats,
     const std::chrono::seconds period, Clock clock, RelayFacts facts)
     : assets_(assets), registry_(registry), mirror_(mirror), stats_(stats), period_(period),

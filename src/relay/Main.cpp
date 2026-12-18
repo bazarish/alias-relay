@@ -214,7 +214,7 @@ try {
     http::Server inner(innerOptions);
     ReadApi api(registry, stats, unixNow, [&registry, &mirror, &key]() -> std::optional<Bytes> {
         return signView(key.node->identity, registry.head(), mirror.status(), unixNow());
-    }, node);
+    }, node, [&mirror] { return relayStatus(mirror.status(), unixNow(), kPollPeriod); });
     api.mount(inner);
 
     http::Server::Options faceOptions;

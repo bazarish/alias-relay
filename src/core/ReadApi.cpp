@@ -4,6 +4,7 @@
 
 #include "bazarish/RegistryCbor.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <stdexcept>
 #include <utility>
@@ -86,8 +87,9 @@ nlohmann::json hashList(const std::vector<Bytes>& hashes)
 }  // namespace
 
 
-ReadApi::ReadApi(Registry& registry, RequestStats& stats, Clock clock, View view, std::string node)
-    : registry_(registry), stats_(stats), clock_(std::move(clock)), view_(std::move(view)), node_(std::move(node))
+ReadApi::ReadApi(Registry& registry, RequestStats& stats, Clock clock, View view, std::string node, Status status)
+    : registry_(registry), stats_(stats), clock_(std::move(clock)), view_(std::move(view)), node_(std::move(node)),
+      status_(std::move(status)), startedAt_(clock_())
 {
 }
 
@@ -184,8 +186,28 @@ http::Response ReadApi::route(const http::Request& request, std::string& kind)
         }
         return cbor(*view);
     }
+    if (kind == "status" && tail.empty()) {
+        return status();
+    }
     kind = "unknown";
     return plain(kNotFound, "not here");
+}
+
+http::Response ReadApi::status()
+{
+    const std::uint64_t now = clock_();
+    const Head head = registry_.head();
+    const std::vector<DenomKeyState> keys = registry_.denomKeys();
+    const auto issuing = std::count_if(keys.begin(), keys.end(), [now](const DenomKeyState& key) {
+        return !key.stopped && key.body.issueFrom <= now && now < key.body.issueUntil;
+    });
+    nlohmann::json answer = {{"v", kFormatVersion}, {"time", now}, {"startedAt", startedAt_},
+        {"head", {{"seq", head.seq}, {"time", head.time}, {"logSize", head.logSize}}},
+        {"keys", {{"known", keys.size()}, {"issuing", issuing}}}};
+    if (status_) {
+        answer.update(status_());
+    }
+    return cbor(canonicalCbor(answer));
 }
 
 http::Response ReadApi::update(const std::uint64_t since)

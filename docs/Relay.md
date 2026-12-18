@@ -74,9 +74,15 @@ and nothing else. Inside the channel every answer is deterministic CBOR
 | `GET /api/update?since=<seq>` | everything added since that head; 204 if it is the current one |
 | `GET /api/keys` | every token key as the root signed it, with whether it is stopped |
 | `GET /api/view` | the relay's signed view: `{body, key, sig}` |
+| `GET /api/status` | the relay's report on itself, unsigned |
 
 The view's `body` is `{v, headSeq, headHash, time, stuck?: {headSeq, reason}}`,
 signed by the relay's key under `key`.
+
+The status is `{v, time, startedAt, role: "relay", head: {seq, time, logSize},
+keys: {known, issuing}, master: {ok, contact?, applied?}, chain: {ok, stuckAt?,
+reason?}, peers: {known, answering?}}`. `master.ok` means its source answered
+within three polls, `chain.ok` that no entry was refused.
 
 A slot with no leaf comes with a proof that it is absent. A slot is read by its
 length and id together: the state is keyed by both.

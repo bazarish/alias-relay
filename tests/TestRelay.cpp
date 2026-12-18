@@ -313,7 +313,8 @@ void checkReadApi()
     grantOne(stand, "gina");
     stand.mirror.pollOnce();
     RequestStats stats;
-    ReadApi api(stand.relayed, stats, testNow);
+    ReadApi api(stand.relayed, stats, testNow, {}, {},
+        [&stand] { return relayStatus(stand.mirror.status(), testNow(), kPeriod); });
     http::Server server(http::Server::Options{});
     api.mount(server);
     const int port = server.start();
@@ -343,6 +344,18 @@ void checkReadApi()
     CHECK(sparseRootOf(slotKey(nobody.slot), std::nullopt, proofFromJson(none.at("proof"))) == stand.relayed.head().stateRoot);
 
     CHECK(get("/api/log?from=0&count=10").status == 200);
+
+    const http::ClientResponse statusAnswer = get("/api/status");
+    CHECK(statusAnswer.status == 200);
+    const nlohmann::json status = parseCanonicalCbor(Bytes(statusAnswer.body.begin(), statusAnswer.body.end()));
+    CHECK(status.at("role") == "relay");
+    CHECK(status.at("head").at("seq") == stand.relayed.head().seq);
+    CHECK(status.at("startedAt") == testNow());
+    CHECK(status.at("master").at("ok") == true);
+    CHECK(status.at("master").at("contact") == *stand.mirror.status().lastContact);
+    CHECK(status.at("chain").at("ok") == true);
+    CHECK(!status.at("chain").contains("stuckAt"));
+    CHECK(status.at("keys").at("issuing") == 0);
     CHECK(get("/api/log?from=0&count=100000").status == 400);
     CHECK(get("/api/slot/4/zz").status == 400);
     CHECK(get("/api/slot/" + toHex(gina.slot.id)).status == 400);

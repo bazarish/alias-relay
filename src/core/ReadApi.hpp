@@ -6,6 +6,8 @@
 
 #include "bazarish/HttpServer.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -25,15 +27,19 @@ class ReadApi {
 public:
     using Clock = std::function<std::uint64_t()>;
     using View = std::function<std::optional<Bytes>()>;
+    // The node's own part of /api/status: a map merged over the registry's part.
+    using Status = std::function<nlohmann::json()>;
 
     // node is the id this node puts in its own sync requests: a request carrying it is refused.
-    ReadApi(Registry& registry, RequestStats& stats, Clock clock, View view = {}, std::string node = {});
+    ReadApi(Registry& registry, RequestStats& stats, Clock clock, View view = {}, std::string node = {},
+        Status status = {});
     void mount(http::Server& server);
     http::Response answer(const http::Request& request);
 
 private:
     http::Response route(const http::Request& request, std::string& kind);
     http::Response update(std::uint64_t since);
+    http::Response status();
 
     struct WholeUpdate {
         std::uint64_t headSeq = 0;
@@ -45,6 +51,8 @@ private:
     Clock clock_;
     View view_;
     const std::string node_;
+    Status status_;
+    const std::uint64_t startedAt_;
     std::mutex wholeMutex_;
     std::shared_ptr<const WholeUpdate> whole_;
     std::atomic<int> building_{0};
