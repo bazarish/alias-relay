@@ -2,6 +2,8 @@
 #include "RegistryKit.hpp"
 #include "TestUtil.hpp"
 
+#include <limits>
+
 using namespace registrykit;
 
 namespace {
@@ -163,6 +165,12 @@ void checkRecordsAndLifecycle()
         leaf.lastSeq = 1;
         t.putLeaf(leaf);
     }));
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot);
+        leaf.record = makeRecord(name, next, std::numeric_limits<std::uint64_t>::max(), std::string("burnt"));
+        leaf.lastSeq = std::numeric_limits<std::uint64_t>::max();
+        t.putLeaf(leaf);
+    }));
     pair.master.step(pair.published, now, [&](Transition& t) {
         Leaf leaf = *t.leaf(name.slot);
         CHECK(!leaf.record.has_value());
@@ -188,10 +196,39 @@ void checkTransfer()
     const std::uint64_t termIndex = decodeLeaf(*pair.published.leafBytes(name.slot)).term->logIndex;
 
     now += kHour;
-    const Offer offer = makeOffer(name.slot, seller, termIndex, publicKeyOf(buyer), now + kOfferMaxSeconds);
+    const Offer withdrawn = makeOffer(name.slot, seller, termIndex, publicKeyOf(buyer), now + kOfferMaxSeconds);
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot);
+        leaf.offer = makeOffer(name.slot, seller, termIndex, publicKeyOf(buyer), now + kOfferMaxSeconds, 2);
+        leaf.offerSeq = 2;
+        t.putLeaf(leaf);
+    }));
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot);
+        leaf.offer = withdrawn;
+        leaf.offerSeq = 1;
+        t.putLeaf(leaf);
+    });
+    pair.sync(now);
+    now += kHour;
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot);
+        leaf.offer.reset();
+        leaf.offerSeq = 2;
+        t.putLeaf(leaf);
+    });
+    pair.sync(now);
+    now += kHour;
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, Transfer{name.slot, withdrawn, signBody(buyer, kAcceptDomain, withdrawn.body),
+            priceOf(kFirstPrices, name.slot.length)}});
+    }));
+    now += kHour;
+    const Offer offer = makeOffer(name.slot, seller, termIndex, publicKeyOf(buyer), now + kOfferMaxSeconds, 3);
     pair.master.step(pair.published, now, [&](Transition& t) {
         Leaf leaf = *t.leaf(name.slot);
         leaf.offer = offer;
+        leaf.offerSeq = 3;
         t.putLeaf(leaf);
     });
     pair.sync(now);
@@ -214,6 +251,7 @@ void checkTransfer()
     const Leaf moved = decodeLeaf(*pair.mirror.leafBytes(name.slot));
     CHECK(moved.term->owner == publicKeyOf(buyer));
     CHECK(!moved.offer.has_value());
+    CHECK(moved.offerSeq == 4);
 
     now += kHour;
     CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {

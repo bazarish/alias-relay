@@ -6,6 +6,7 @@
 #include "bazarish/RegistryCbor.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace bazarish::registry {
@@ -580,6 +581,10 @@ void Transition::checkEntry(const Entry& entry, const std::uint64_t index)
             throw Refused("only an active slot is transferred");
         }
         const OfferBody offer = decodeOfferBody(transfer->offer.body);
+        // Entries apply before leaves: offers posted and withdrawn within this update are not seen yet.
+        if (offer.seq < current->offerSeq || offer.seq == std::numeric_limits<std::uint64_t>::max()) {
+            throw Refused("the offer is not the slot's current one");
+        }
         if (offer.slot != transfer->slot || offer.termIndex != current->term->logIndex
             || offer.from != keyIdOf(current->term->owner)) {
             throw Refused("the offer is not from this slot's owner in this term");
@@ -599,6 +604,7 @@ void Transition::checkEntry(const Entry& entry, const std::uint64_t index)
         current->term = Term{offer.to, transfer->priceUsd, current->term->expiresAt, index};
         current->record.reset();
         current->offer.reset();
+        current->offerSeq = offer.seq + 1;
         leaves_[keyOf(slotKey(transfer->slot))] = std::move(*current);
         return;
     }
@@ -694,8 +700,8 @@ void Transition::putLeaf(const Leaf& next)
         if (!next.record.has_value()) {
             throw Refused("a record leaves only with its term");
         }
-        if (next.record->seq <= current->lastSeq) {
-            throw Refused("a record's seq grows");
+        if (next.record->seq != current->lastSeq + 1) {
+            throw Refused("a record's seq grows by one");
         }
         if (next.record->box.salt.size() != kBoxSaltBytes
             || next.record->box.ct.size() != kRecordPadBytes + kAeadTagBytes) {
@@ -712,10 +718,19 @@ void Transition::putLeaf(const Leaf& next)
     if (next.record.has_value() && next.record->seq != next.lastSeq) {
         throw Refused("the record is the slot's last");
     }
+    if (next.offer == current->offer && next.offerSeq != current->offerSeq) {
+        throw Refused("an offer's seq moves only with the offer");
+    }
+    if (next.offer != current->offer && next.offerSeq != current->offerSeq + 1) {
+        throw Refused("an offer's seq grows by one");
+    }
     if (next.offer != current->offer && next.offer.has_value()) {
         const OfferBody offer = decodeOfferBody(next.offer->body);
         if (offer.slot != next.slot || offer.termIndex != term.logIndex || offer.from != keyIdOf(term.owner)) {
             throw Refused("the offer is not from this slot's owner in this term");
+        }
+        if (offer.seq != next.offerSeq) {
+            throw Refused("the offer is not the slot's next");
         }
         if (offer.expiresAt > time_ + kOfferMaxSeconds) {
             throw Refused("an offer stays open a week at most");

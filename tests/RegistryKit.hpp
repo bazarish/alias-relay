@@ -88,9 +88,9 @@ inline Record makeRecord(const NameSlot& name, const Identity& owner, const std:
 }
 
 inline Offer makeOffer(const SlotRef& slot, const Identity& from, const std::uint64_t termIndex,
-    const OwnerKey& to, const std::uint64_t expiresAt)
+    const OwnerKey& to, const std::uint64_t expiresAt, const std::uint64_t seq = 1)
 {
-    const Bytes body = encodeOfferBody(OfferBody{slot, termIndex, keyIdOf(publicKeyOf(from)), to, expiresAt});
+    const Bytes body = encodeOfferBody(OfferBody{slot, termIndex, keyIdOf(publicKeyOf(from)), to, expiresAt, seq});
     return Offer{body, signBody(from, kOfferDomain, body)};
 }
 
