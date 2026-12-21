@@ -231,6 +231,19 @@ void checkSharedList()
     CHECK(!misled.status().stuckAtSeq.has_value());
     CHECK(!misled.status().lastError.empty());
     CHECK(follower.head().seq < stand.published.head().seq);
+
+    const MasterFetch forger = [&near](const std::string& target) {
+        MasterAnswer answer = near.proxy.fetch()(target);
+        if (target.find("/api/head") != std::string::npos) {
+            answer.body.back() ^= 1;
+        }
+        return answer;
+    };
+    Mirror picky{follower, std::nullopt,
+        {MirrorSource{"forger", false, forger}, MirrorSource{"near", false, near.proxy.fetch()}}, kPeriod, testNow};
+    picky.pollOnce();
+    CHECK(picky.status().lastSource == "near");
+    CHECK(follower.head() == near.registry.head());
     std::printf("TestRelay: a relay follows the shared list and a lying node does not stop it\n");
 }
 

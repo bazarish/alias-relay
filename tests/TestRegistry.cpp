@@ -448,8 +448,25 @@ void checkTokenKeys()
     pair.master.step(pair.published, now + 2, [&](Transition& t) {
         t.addEntry(Entry{now + 2, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(replacement))}});
     });
+    const auto ownValue = [&window](const DenomKeyBody& base, const std::uint64_t valueUsd, const std::uint64_t from) {
+        DenomKeyBody key = window(base, from);
+        key.valueUsd = valueUsd;
+        key.spki = blindrsa::SigningKey::generate().publicKey().der();
+        key.keyId = keyDigest(key.spki);
+        return key;
+    };
+    DenomKeyBody shorterAccept = ownValue(body, 50, now + 2);
+    shorterAccept.acceptUntil -= kYearSeconds;
+    pair.master.step(pair.published, now + 2, [&](Transition& t) {
+        t.addEntry(Entry{now + 2, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(shorterAccept))}});
+    });
+    DenomKeyBody longerAccept = ownValue(body, 100, now + 2);
+    longerAccept.acceptUntil += 1;
+    CHECK_THROWS(pair.master.step(pair.published, now + 2, [&](Transition& t) {
+        t.addEntry(Entry{now + 2, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(longerAccept))}});
+    }));
     pair.sync(now + 2);
-    CHECK(pair.mirror.denomKeys().size() == 3);
+    CHECK(pair.mirror.denomKeys().size() == 4);
 
     const std::uint64_t laterSeq = pair.published.head().seq + 10;
     CHECK_THROWS(pair.master.step(pair.published, now + 3, [&](Transition& t) {

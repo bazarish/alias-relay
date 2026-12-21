@@ -168,7 +168,7 @@ std::vector<Bytes> Registry::entries(const std::uint64_t from, const std::uint64
     std::vector<Bytes> out;
     Statement statement(db_, "SELECT body FROM entries WHERE idx >= ? AND idx < ? ORDER BY idx");
     statement.bind(1, from);
-    statement.bind(2, std::min(from + count, head_.logSize));
+    statement.bind(2, from + std::min(count, head_.logSize - std::min(from, head_.logSize)));
     while (statement.step()) {
         out.push_back(statement.blob(0));
     }
@@ -621,7 +621,7 @@ void Transition::checkEntry(const Entry& entry, const std::uint64_t index)
         const bool firstOfValue = !sameValue(registry_.denomKeys_) && !sameValue(denomKeys_);
         if (body.issueFrom < at || (!firstOfValue && body.issueFrom < at + kKeyNoticeSeconds)
             || body.issueUntil != body.issueFrom + kKeyIssueSeconds
-            || body.acceptUntil != body.issueUntil + kKeyAcceptSeconds) {
+            || body.acceptUntil <= body.issueUntil || body.acceptUntil > body.issueUntil + kKeyAcceptSeconds) {
             throw Refused("a token key keeps the notice and the terms");
         }
         (void)blindrsa::PublicKey::fromDer(body.spki);

@@ -2,6 +2,7 @@
 #include "Mirror.hpp"
 
 #include "bazarish/Log.hpp"
+#include "bazarish/RegistryReader.hpp"
 #include "bazarish/StopWake.hpp"
 
 #include <algorithm>
@@ -192,7 +193,7 @@ void Mirror::pollShared(const std::uint64_t now)
         }
         std::uint64_t seq = 0;
         try {
-            seq = decodeHead(decodeSignedHead(Bytes(answer.body.begin(), answer.body.end())).head).seq;
+            seq = checkSignedHead(Bytes(answer.body.begin(), answer.body.end()), registry_.root(), now).head.seq;
         } catch (const std::exception& bad) {
             noteError(source.name + " named a head that does not read: " + bad.what());
             continue;
