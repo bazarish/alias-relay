@@ -1137,7 +1137,7 @@ a.row:hover {
 }
 
 .verdict {
-    margin: 0 0 1rem;
+    margin: 1rem 0 0;
     padding: 0.6rem 0.9rem;
     border-radius: var(--bz-radius);
     font-weight: 700;
@@ -1171,6 +1171,7 @@ a.row:hover {
 }
 
 .wide {
+    margin-top: 0.75rem;
     overflow-x: auto;
 }
 
@@ -1178,6 +1179,10 @@ a.row:hover {
 .log td {
     text-align: left;
     white-space: nowrap;
+}
+
+.log td:last-child {
+    white-space: normal;
 }
 
 .note {
@@ -1194,4 +1199,12 @@ a.row:hover {
     margin-top: 2rem;
     color: var(--bz-ink-faint);
     font-size: 0.9rem;
+}
+
+.colophon a {
+    color: var(--bz-key-dim);
+}
+
+.colophon a:hover {
+    color: var(--bz-key);
 }

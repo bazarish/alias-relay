@@ -19,26 +19,26 @@
     <section class="panel">
       <h2 class="panel-title">Status</h2>
       <p class="verdict verdict-{{verdictClass}}">{{verdict}}</p>
-      <dl class="facts">
-        <dt>Chain</dt><dd class="{{chainClass}}">{{chain}}</dd>
-        <dt>Master</dt><dd class="{{masterClass}}">{{master}}</dd>
-        <dt>Last taken in</dt><dd>{{lastApplied}}</dd>
-        <dt>Last head</dt><dd>{{headSeq}}</dd>
-        <dt>Last head time</dt><dd>{{headTime}}</dd>
-        <dt>Log entries</dt><dd>{{logSize}}</dd>
-        <dt>Active names</dt><dd>{{names}}</dd>
-        <dt>Account cells</dt><dd>{{cells}}</dd>
-      </dl>
+      <ul class="facts">
+        <li><span>Chain</span><b class="{{chainClass}}">{{chain}}</b></li>
+        <li><span>Master</span><b class="{{masterClass}}">{{master}}</b></li>
+        <li><span>Last taken in</span><b>{{lastApplied}}</b></li>
+        <li><span>Last head</span><b>{{headSeq}}</b></li>
+        <li><span>Last head time</span><b>{{headTime}}</b></li>
+        <li><span>Log entries</span><b>{{logSize}}</b></li>
+        <li><span>Active names</span><b>{{names}}</b></li>
+        <li><span>Account cells</span><b>{{cells}}</b></li>
+      </ul>
     </section>
     <section class="panel">
       <h2 class="panel-title">Host</h2>
-      <dl class="facts">
-        <dt>I2P router</dt><dd class="{{routerClass}}">{{router}}</dd>
-        <dt>Memory</dt><dd>{{memory}}</dd>
-        <dt>Disk</dt><dd>{{disk}}</dd>
-        <dt>Relay address</dt><dd><code>{{address}}</code></dd>
-        <dt>Master address</dt><dd><code>{{masterAddress}}</code></dd>
-      </dl>
+      <ul class="facts">
+        <li><span>I2P router</span><b class="{{routerClass}}">{{router}}</b></li>
+        <li><span>Memory</span><b>{{memory}}</b></li>
+        <li><span>Disk</span><b>{{disk}}</b></li>
+        <li><span>Relay address</span><b><code>{{address}}</code></b></li>
+        <li><span>Master address</span><b><code>{{masterAddress}}</code></b></li>
+      </ul>
     </section>
     <section class="panel">
       <h2 class="panel-title">Requests</h2>
