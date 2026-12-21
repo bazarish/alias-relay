@@ -1056,7 +1056,8 @@ a.row:hover {
     font-weight: 400;
 }
 
-.counts th:first-child {
+.counts th:first-child,
+.counts td:first-child {
     text-align: start;
     font-weight: 400;
     white-space: normal;
@@ -1188,13 +1189,14 @@ a.row:hover {
 .note {
     margin: 0.75rem 0 0;
     color: var(--bz-ink-faint);
-    font-size: 0.9rem;
+    font-size: 0.72rem;
 }
 
 .colophon {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
+    align-items: center;
     gap: 0.5rem;
     margin-top: 2rem;
     color: var(--bz-ink-faint);
@@ -1203,6 +1205,10 @@ a.row:hover {
 
 .colophon a {
     color: var(--bz-key-dim);
+}
+
+.colophon .btn {
+    margin-top: 0;
 }
 
 .colophon a:hover {
