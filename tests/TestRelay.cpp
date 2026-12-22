@@ -205,6 +205,7 @@ void checkSharedList()
     mirror.pollOnce();
     CHECK(follower.head() == stand.published.head());
     CHECK(mirror.status().lastSource == kMasterName);
+    nearMirror.pollOnce();
 
     stand.proxy.online = false;
     near.proxy.online = false;
@@ -229,7 +230,7 @@ void checkSharedList()
     Mirror misled{follower, std::nullopt, {MirrorSource{"liar", false, liar}}, kPeriod, testNow};
     misled.pollOnce();
     CHECK(!misled.status().stuckAtSeq.has_value());
-    CHECK(!misled.status().lastError.empty());
+    CHECK(misled.status().lastError.find("does not check out") != std::string::npos);
     CHECK(follower.head().seq < stand.published.head().seq);
 
     const MasterFetch forger = [&near](const std::string& target) {
@@ -412,7 +413,7 @@ void checkStatusPage()
     CHECK(html.find("<!--") == std::string::npos);
     CHECK(html.find("{{") == std::string::npos);
     CHECK(html.find("<td>slot</td><td>1</td><td>1</td>") != std::string::npos);
-    CHECK(html.find("<dt>Active names</dt><dd>1</dd>") != std::string::npos);
+    CHECK(html.find("<li><span>Active names</span><b>1</b></li>") != std::string::npos);
     CHECK(html.find(" MiB now, ") != std::string::npos);
     CHECK(html.find(" MiB held, ") != std::string::npos);
 

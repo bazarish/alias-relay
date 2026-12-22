@@ -455,22 +455,22 @@ void checkTokenKeys()
         key.keyId = keyDigest(key.spki);
         return key;
     };
-    DenomKeyBody shorterAccept = ownValue(body, 50, now + 2);
+    DenomKeyBody shorterAccept = ownValue(body, 50, now + 3);
     shorterAccept.acceptUntil -= kYearSeconds;
-    pair.master.step(pair.published, now + 2, [&](Transition& t) {
-        t.addEntry(Entry{now + 2, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(shorterAccept))}});
+    pair.master.step(pair.published, now + 3, [&](Transition& t) {
+        t.addEntry(Entry{now + 3, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(shorterAccept))}});
     });
-    DenomKeyBody longerAccept = ownValue(body, 100, now + 2);
+    DenomKeyBody longerAccept = ownValue(body, 100, now + 4);
     longerAccept.acceptUntil += 1;
-    CHECK_THROWS(pair.master.step(pair.published, now + 2, [&](Transition& t) {
-        t.addEntry(Entry{now + 2, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(longerAccept))}});
+    CHECK_THROWS(pair.master.step(pair.published, now + 4, [&](Transition& t) {
+        t.addEntry(Entry{now + 4, DenomKey{pair.master.rootDoc(kDenomKeyDomain, encodeDenomKeyBody(longerAccept))}});
     }));
-    pair.sync(now + 2);
+    pair.sync(now + 3);
     CHECK(pair.mirror.denomKeys().size() == 4);
 
     const std::uint64_t laterSeq = pair.published.head().seq + 10;
-    CHECK_THROWS(pair.master.step(pair.published, now + 3, [&](Transition& t) {
-        t.addEntry(Entry{now + 3, RulesChange{pair.master.rootDoc(kRulesDomain,
+    CHECK_THROWS(pair.master.step(pair.published, now + 5, [&](Transition& t) {
+        t.addEntry(Entry{now + 5, RulesChange{pair.master.rootDoc(kRulesDomain,
             encodeRulesBody(RulesBody{kKnownRulesVersion + 1, laterSeq, kFirstPrices}))}});
     }));
 }
