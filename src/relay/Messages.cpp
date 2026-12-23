@@ -1,7 +1,6 @@
 // Bazarish project (c) 2026
 #include "Messages.hpp"
 
-#include <bazarish/Clock.hpp>
 #include <bazarish/JsonRead.hpp>
 
 #include <nlohmann/json.hpp>
@@ -17,8 +16,6 @@ namespace {
 
 constexpr const char* kKeyOpens = "{{t.";
 constexpr const char* kKeyCloses = "}}";
-
-constexpr std::size_t kLongestBackPath = 512;
 
 std::string valueSlot(const std::size_t index)
 {
@@ -149,28 +146,6 @@ std::string Messages::translate(const std::string& page, const std::string& code
         }
         read = closes + std::string(kKeyCloses).size();
     }
-}
-
-std::string languageCookie(const std::string& code)
-{
-    return "lang=" + code + "; Max-Age=" + std::to_string(kLanguageCookieDays * kSecondsPerDay)
-        + "; HttpOnly; SameSite=Lax; Path=/";
-}
-
-std::string sameSitePath(const std::string& asked)
-{
-    if (asked.empty() || asked.front() != '/' || asked.size() > kLongestBackPath) {
-        return "/";
-    }
-    if (asked.size() > 1 && (asked[1] == '/' || asked[1] == '\\')) {
-        return "/";
-    }
-    for (const char letter : asked) {
-        if (static_cast<unsigned char>(letter) <= ' ' || letter == '\\') {
-            return "/";
-        }
-    }
-    return asked;
 }
 
 }  // namespace bazarish::registry

@@ -139,9 +139,9 @@ nothing about the host or the requests.
 The page has its own folder, `--public-web`: `page.html` is the template,
 `messages.json` holds its texts, and every other file there is served at
 `/<name>`. Swapping the folder changes the look without touching the relay. The
-languages are those of `messages.json`: `?lang=<code>` picks one for one view,
-`/lang/<code>` keeps it in a cookie, and without either it is the first one. A
-text missing in any language, or a placeholder the folder's template names
+languages are those of `messages.json`: `?lang=<code>` picks one, every link
+of the page carries it on, and without it the page is in the first one. The page
+sets no cookies. A text missing in any language, or a placeholder the folder's template names
 that no text fills, stops the relay at start.
 
 The time of the master's last answer is kept in the relay's database, so it

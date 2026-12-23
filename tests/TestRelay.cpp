@@ -473,30 +473,24 @@ void checkPublicPage()
     http::Server::Options options;
     http::Server server(options);
     page.mount(server);
-    const auto ask = [&server](const std::string& target, const std::string& cookie) {
+    const auto ask = [&server](const std::string& target) {
         http::Request request;
         request.method = "GET";
         request.target = target;
         request.path = target.substr(0, target.find('?'));
-        if (!cookie.empty()) {
-            request.headers["cookie"] = cookie;
-        }
         std::optional<http::Response> answer;
         server.dispatch(request, [&answer](http::Response response) { answer = std::move(response); });
         return *answer;
     };
-    CHECK(ask("/", "").body.find("<html lang=\"en\"") != std::string::npos);
-    CHECK(ask("/?lang=ru", "").body.find("<html lang=\"ru\"") != std::string::npos);
-    CHECK(ask("/", "lang=zh").body.find("<html lang=\"zh\"") != std::string::npos);
-    CHECK(ask("/?lang=xx", "lang=es").body.find("<html lang=\"es\"") != std::string::npos);
-    const http::Response chosen = ask("/lang/ar?back=%2F", "");
-    CHECK(chosen.status == 303 && chosen.headers.at("Location") == "/");
-    CHECK(chosen.headers.at("Set-Cookie").starts_with("lang=ar;"));
-    CHECK(ask("/lang/xx?back=%2F%2Fevil.example", "").headers.count("Set-Cookie") == 0);
-    CHECK(ask("/lang/ru?back=%2F%2Fevil.example", "").headers.at("Location") == "/");
-    CHECK(ask("/style.css", "").status == 200);
-    CHECK(ask("/page.html", "").status == 404);
-    CHECK(ask("/messages.json", "").status == 404);
+    CHECK(ask("/").body.find("<html lang=\"en\"") != std::string::npos);
+    CHECK(ask("/?lang=ru").body.find("<html lang=\"ru\"") != std::string::npos);
+    CHECK(ask("/?lang=xx").body.find("<html lang=\"en\"") != std::string::npos);
+    CHECK(ask("/?lang=ru").body.find("href=\"/?lang=ar\"") != std::string::npos);
+    CHECK(ask("/?lang=ru").headers.count("Set-Cookie") == 0);
+    CHECK(ask("/lang/ar").status == 404);
+    CHECK(ask("/style.css").status == 200);
+    CHECK(ask("/page.html").status == 404);
+    CHECK(ask("/messages.json").status == 404);
 
     stand.proxy.online = false;
     gNow += kSilentRounds * kPeriod.count() + kStep;

@@ -34,10 +34,4 @@ private:
     std::map<std::string, std::map<std::string, std::string>> texts_;
 };
 
-inline constexpr int kLanguageCookieDays = 365;
-
-std::string languageCookie(const std::string& code);
-
-std::string sameSitePath(const std::string& asked);
-
 }  // namespace bazarish::registry
