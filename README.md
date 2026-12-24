@@ -56,8 +56,8 @@ packaging/deb/build.sh out
 sudo apt install ./out/bazarish-alias-relay_*.deb
 ```
 
-The build lays its patches over the i2pd sources, so the second and third lines put
-them back before the submodule moves; the build lays them again. `build-deb` is
+The build lays its patches over the i2pd sources, so the second and third lines take
+them off before the submodule moves; the build lays them again. `build-deb` is
 reused; if a build still fails, remove it and build again. Installing the package
 restarts a running service. The key and `relay.env` stay as they are.
 
