@@ -27,6 +27,7 @@ struct Node {
     ReadApi api;
     bool silent = false;
     bool lying = false;
+    int asked = 0;
 };
 
 struct Net {
@@ -44,6 +45,7 @@ struct Net {
     {
         return [this](const std::string& host, const std::string& target) -> std::optional<Bytes> {
             Node& node = *nodes.at(host);
+            ++node.asked;
             if (node.silent) {
                 return std::nullopt;
             }
@@ -141,6 +143,58 @@ void checkResolve()
         == NameState::eFree);
 }
 
+void checkLookupAsksSome()
+{
+    constexpr int kRounds = 60;
+    Net net;
+    const std::vector<std::string> hosts = {"master", "one", "two", "three", "four"};
+    for (const std::string& host : hosts) {
+        net.add(host);
+    }
+    Node& master = *net.nodes.at("master");
+    std::uint64_t now = kStart;
+    net.master.step(master.registry, now, [](Transition&) {});
+    for (const std::string& host : hosts) {
+        net.sync(*net.nodes.at(host), master, now);
+    }
+    const auto lookUp = [&](HeadFloor& floor) {
+        for (const std::string& host : hosts) {
+            net.nodes.at(host)->asked = 0;
+        }
+        (void)resolveName(AliasQuery{"nobody"}, hosts, net.get(), publicKeyOf(net.master.root), now, floor);
+        std::size_t asked = 0;
+        for (const std::string& host : hosts) {
+            CHECK(net.nodes.at(host)->asked <= 1);
+            asked += static_cast<std::size_t>(net.nodes.at(host)->asked);
+        }
+        return asked;
+    };
+
+    int masterAsked = 0;
+    for (int round = 0; round < kRounds; ++round) {
+        CHECK(lookUp(*freshFloor()) == kLookupAnswers);
+        masterAsked += master.asked;
+    }
+    CHECK(masterAsked > 0 && masterAsked < kRounds);
+
+    net.nodes.at("one")->silent = true;
+    net.nodes.at("two")->lying = true;
+    for (int round = 0; round < kRounds; ++round) {
+        CHECK(lookUp(*freshFloor()) >= kLookupAnswers);
+        CHECK(master.asked + net.nodes.at("three")->asked + net.nodes.at("four")->asked
+            == static_cast<int>(kLookupAnswers));
+    }
+
+    now += kHour;
+    net.master.step(master.registry, now, [](Transition&) {});
+    HeadFloor ahead(master.registry.head().epoch, master.registry.head().seq, [](std::uint64_t, std::uint64_t) {});
+    for (int round = 0; round < kRounds; ++round) {
+        CHECK(lookUp(ahead) >= 1 && master.asked == 1);
+    }
+    master.silent = true;
+    CHECK_THROWS(lookUp(ahead));
+}
+
 void checkFork()
 {
     Net net;
@@ -198,6 +252,7 @@ void checkCell()
 int main()
 try {
     checkResolve();
+    checkLookupAsksSome();
     checkFork();
     checkCell();
     return 0;
