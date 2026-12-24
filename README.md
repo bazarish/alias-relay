@@ -23,7 +23,11 @@ ctest --test-dir build -j4
 ```
 
 Needs a C++20 compiler, OpenSSL 3.5 or later, Boost and SQLCipher
-(`libsqlcipher-dev`). The package build also needs Ninja and `dpkg-dev`.
+(`libsqlcipher-dev`). The package build also needs Ninja and `dpkg-dev`. On Debian:
+
+```
+sudo apt install cmake build-essential libssl-dev zlib1g-dev libboost-all-dev libsqlcipher-dev ninja-build dpkg-dev
+```
 
 ## Debian package
 
@@ -35,6 +39,11 @@ sudo apt install ./out/bazarish-alias-relay_*.deb
 The package makes the user `bazarish-relay`, `/etc/bazarish-alias-relay/relay.env`
 and `/var/lib/bazarish-alias-relay`. Put the options in `relay.env`, then
 `systemctl enable --now bazarish-alias-relay`.
+
+The relay's key and database belong to `bazarish-relay`. A run by hand goes as that
+user, `sudo -u bazarish-relay /usr/lib/bazarish-alias-relay/bazarish-alias-relay`: a
+run as root leaves files the service cannot open. After one,
+`chown -R bazarish-relay:bazarish-relay /var/lib/bazarish-alias-relay`.
 
 ## Is AI allowed?
 

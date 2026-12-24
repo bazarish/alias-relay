@@ -41,6 +41,9 @@ The Bazarish alias relay is installed and not started. To finish:
 2. systemctl enable --now bazarish-alias-relay
 3. journalctl -u bazarish-alias-relay shows the relay's address; with --admin the
    admin page is on http://127.0.0.1:$kAdminPort/
+
+A run by hand goes as the service's user, never as root:
+   sudo -u bazarish-relay /usr/lib/bazarish-alias-relay/bazarish-alias-relay
 NOTICE
     fi
 fi
