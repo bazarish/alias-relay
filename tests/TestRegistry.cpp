@@ -261,6 +261,60 @@ void checkTransfer()
     CHECK(sameState(pair.published, pair.mirror));
 }
 
+void checkCatchUp()
+{
+    Pair pair;
+    const NameSlot name = deriveSlot(AliasQuery{"dave"});
+    const Identity owner = Holder().owner(name.slot);
+    const Identity buyer = Holder().owner(name.slot);
+    std::uint64_t now = kStart;
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        t.addEntry(Entry{now, grantOf(name, owner, 1, now)});
+    });
+    const std::uint64_t termIndex = decodeLeaf(*pair.published.leafBytes(name.slot)).term->logIndex;
+    for (std::uint64_t seq = 1; seq <= 2; ++seq) {
+        now += kHour;
+        pair.master.step(pair.published, now, [&](Transition& t) {
+            Leaf leaf = *t.leaf(name.slot);
+            leaf.record = makeRecord(name, owner, seq, std::string("descriptor"));
+            leaf.lastSeq = seq;
+            t.putLeaf(leaf);
+        });
+    }
+    now += kHour;
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot);
+        leaf.record = makeRecord(name, owner, 4, std::string("skipped"));
+        leaf.lastSeq = 4;
+        t.putLeaf(leaf);
+    }));
+    CHECK_THROWS(pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot);
+        leaf.offerSeq = 1;
+        t.putLeaf(leaf);
+    }));
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot);
+        leaf.offer = makeOffer(name.slot, owner, termIndex, publicKeyOf(buyer), now + kOfferMaxSeconds);
+        leaf.offerSeq = 1;
+        t.putLeaf(leaf);
+    });
+    now += kHour;
+    pair.master.step(pair.published, now, [&](Transition& t) {
+        Leaf leaf = *t.leaf(name.slot);
+        leaf.offer.reset();
+        leaf.offerSeq = 2;
+        t.putLeaf(leaf);
+    });
+
+    pair.sync(now);
+    CHECK(sameState(pair.published, pair.mirror));
+    const Leaf caught = decodeLeaf(*pair.mirror.leafBytes(name.slot));
+    CHECK(caught.lastSeq == 2);
+    CHECK(caught.offerSeq == 2);
+    CHECK(!caught.offer.has_value());
+}
+
 void checkCells()
 {
     Pair pair;
@@ -503,6 +557,7 @@ try {
     checkGrantAndMirror();
     checkRecordsAndLifecycle();
     checkTransfer();
+    checkCatchUp();
     checkCells();
     checkMirrorRefusals();
     checkEpochAndTime();
