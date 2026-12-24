@@ -165,6 +165,7 @@ try {
         std::fprintf(stderr, "--master is a .b32.i2p host\n");
         return kUsageError;
     }
+    const std::string source = master.empty() ? std::string(kSharedListName) : master;
     std::optional<int> publicPort;
     if (const auto asked = given->find("--public"); asked != given->end()) {
         publicPort = portOf(asked->second);
@@ -231,7 +232,7 @@ try {
     if (!admin.empty()) {
         assets.emplace(webDir);
         page.emplace(*assets, registry, mirror, stats, kPollPeriod, unixNow,
-            RelayFacts{admin, address, master.empty() ? std::string(kSharedListName) : master, stateDir, [&front] { return front.ready(); }});
+            RelayFacts{admin, address, source, stateDir, [&front] { return front.ready(); }});
         http::Server::Options adminOptions;
         adminOptions.host = kLocalHost;
         adminOptions.port = kAdminPort;
@@ -256,7 +257,7 @@ try {
 
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
-    log::info("relay: {} serves head {}, master {}", address, registry.head().seq, master);
+    log::info("relay: {} serves head {}, master {}", address, registry.head().seq, source);
     if (adminServer.has_value()) {
         log::info("relay: admin page on {}:{} for {}", kLocalHost, kAdminPort, admin);
     } else {
