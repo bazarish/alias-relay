@@ -45,6 +45,31 @@ user, `sudo -u bazarish-relay /usr/lib/bazarish-alias-relay/bazarish-alias-relay
 run as root leaves files the service cannot open. After one,
 `chown -R bazarish-relay:bazarish-relay /var/lib/bazarish-alias-relay`.
 
+## Upgrade
+
+```
+git pull
+git -C common/third_party/i2pd checkout -- .
+git -C common/third_party/i2pd clean -fd
+git submodule update --init --recursive
+packaging/deb/build.sh out
+sudo apt install ./out/bazarish-alias-relay_*.deb
+```
+
+The build lays its patches over the i2pd sources, so the second and third lines put
+them back before the submodule moves; the build lays them again. `build-deb` is
+reused; if a build still fails, remove it and build again. Installing the package
+restarts a running service. The key and `relay.env` stay as they are.
+
+When the registry's chain starts over, the relay's own database goes too, the key
+stays and with it the relay's address:
+
+```
+sudo systemctl stop bazarish-alias-relay
+sudo rm /var/lib/bazarish-alias-relay/registry.db*
+sudo systemctl start bazarish-alias-relay
+```
+
 ## Is AI allowed?
 
 Yes, and it is strongly encouraged. Two things are forbidden. Comments in code that explain
