@@ -77,6 +77,26 @@ void Mirror::pollOnce()
     pollShared(now);
 }
 
+void Mirror::noteMasterAnswer(const std::string& name, const std::uint64_t now)
+{
+    registry_.noteMasterContact(now);
+    {
+        const std::lock_guard lock(mutex_);
+        status_.lastContact = now;
+    }
+    if (connectedMaster_ != name) {
+        connectedMaster_ = name;
+        log::info("relay: connected to the master {}", name);
+    }
+}
+
+void Mirror::noteMasterSilence(const std::string& name)
+{
+    if (connectedMaster_ == name) {
+        connectedMaster_.clear();
+    }
+}
+
 void Mirror::noteError(const std::string& error)
 {
     const std::lock_guard lock(mutex_);
@@ -95,18 +115,16 @@ bool Mirror::pollFrom(const MirrorSource& source, const std::uint64_t now)
     if (!response.error.empty()
         || (response.status != kOk && response.status != kNoContent && response.status != kConflict
             && response.status != kUnavailable)) {
+        noteMasterSilence(source.name);
         noteError(source.name + " is out of reach: "
             + (response.error.empty() ? "answered " + std::to_string(response.status) : response.error));
         return false;
     }
     if (source.master) {
-        registry_.noteMasterContact(now);
+        noteMasterAnswer(source.name, now);
     }
     {
         const std::lock_guard lock(mutex_);
-        if (source.master) {
-            status_.lastContact = now;
-        }
         status_.lastError.clear();
     }
     if (response.status == kUnavailable) {
@@ -179,12 +197,11 @@ void Mirror::pollShared(const std::uint64_t now)
             continue;
         }
         if (!answer.error.empty() || (answer.status != kOk && answer.status != kUnavailable)) {
+            noteMasterSilence(source.name);
             continue;
         }
         if (source.master) {
-            registry_.noteMasterContact(now);
-            const std::lock_guard lock(mutex_);
-            status_.lastContact = now;
+            noteMasterAnswer(source.name, now);
         } else {
             ++answering;
         }

@@ -10,6 +10,7 @@
 
 #include "bazarish/Clock.hpp"
 #include "bazarish/HttpClient.hpp"
+#include "bazarish/Log.hpp"
 #include "bazarish/RegistryCbor.hpp"
 
 #include <atomic>
@@ -321,6 +322,45 @@ void checkLinkFallsBack()
     std::printf("TestRelay: a relay with its own link turns to the shared list after an hour and back\n");
 }
 
+void checkConnectionLogged()
+{
+    Stand stand;
+    RequestStats linkStats;
+    ReadApi linkApi{stand.published, linkStats, testNow};
+    FakeMaster link{linkApi};
+    Registry follower(stand.dir.path() / "follower.db", publicKeyOf(stand.master.root));
+    Mirror mirror{follower, MirrorSource{"sync", true, link.fetch()},
+        {MirrorSource{kMasterName, true, stand.proxy.fetch()}}, kPeriod, testNow};
+    std::vector<std::string> connected;
+    log::setTap([&connected](log::Level, std::string_view, const std::string_view message) {
+        if (message.find("connected to the master") != std::string_view::npos) {
+            connected.emplace_back(message);
+        }
+    });
+    const std::string toLink = "relay: connected to the master sync";
+    const std::string toShared = std::string("relay: connected to the master ") + kMasterName;
+
+    link.online = false;
+    mirror.pollOnce();
+    CHECK(connected.empty());
+    link.online = true;
+    mirror.pollOnce();
+    mirror.pollOnce();
+    CHECK(connected == std::vector<std::string>{toLink});
+
+    link.online = false;
+    gNow += kSharedAfterSeconds + kStep;
+    mirror.pollOnce();
+    mirror.pollOnce();
+    CHECK((connected == std::vector<std::string>{toLink, toShared}));
+
+    link.online = true;
+    mirror.pollOnce();
+    CHECK((connected == std::vector<std::string>{toLink, toShared, toLink}));
+    log::setTap({});
+    std::printf("TestRelay: a relay logs the master it is connected to once per connection\n");
+}
+
 void checkReadApi()
 {
     Stand stand;
@@ -511,6 +551,7 @@ try {
     checkSharedList();
     checkSelfLeftOut();
     checkLinkFallsBack();
+    checkConnectionLogged();
     checkReadApi();
     checkStatusPage();
     checkPublicPage();

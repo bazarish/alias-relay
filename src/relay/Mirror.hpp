@@ -66,6 +66,8 @@ private:
     void run(const std::stop_token& stop);
     bool pollFrom(const MirrorSource& source, std::uint64_t now);
     void pollShared(std::uint64_t now);
+    void noteMasterAnswer(const std::string& name, std::uint64_t now);
+    void noteMasterSilence(const std::string& name);
     void noteError(const std::string& error);
     std::string target(const std::string& path) const;
 
@@ -75,6 +77,7 @@ private:
     const std::string node_;
     std::vector<bool> self_;
     std::uint64_t linkContact_ = 0;
+    std::string connectedMaster_;
     std::size_t round_ = 0;
     std::chrono::seconds period_;
     Clock clock_;
