@@ -22,6 +22,7 @@ inline constexpr char kCborType[] = "application/cbor";
 inline constexpr char kNodeParam[] = "node";
 inline constexpr int kMisdirectedStatus = 421;
 inline constexpr int kMaxUpdateBuilds = 2;
+inline constexpr std::uint64_t kCountSeconds = 60;
 
 class ReadApi {
 public:
@@ -41,6 +42,15 @@ private:
     http::Response update(std::uint64_t since);
     http::Response status();
 
+    // Counting reads every leaf, so an answer may be up to kCountSeconds old for the same head.
+    struct Counts {
+        std::uint64_t headSeq = 0;
+        std::uint64_t at = 0;
+        std::size_t aliases = 0;
+        std::size_t cells = 0;
+    };
+    Counts counts(std::uint64_t headSeq, std::uint64_t now);
+
     struct WholeUpdate {
         std::uint64_t headSeq = 0;
         Bytes body;
@@ -53,6 +63,8 @@ private:
     const std::string node_;
     Status status_;
     const std::uint64_t startedAt_;
+    std::mutex countsMutex_;
+    std::optional<Counts> counts_;
     std::mutex wholeMutex_;
     std::shared_ptr<const WholeUpdate> whole_;
     std::atomic<int> building_{0};

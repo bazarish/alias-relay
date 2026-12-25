@@ -193,6 +193,15 @@ http::Response ReadApi::route(const http::Request& request, std::string& kind)
     return plain(kNotFound, "not here");
 }
 
+ReadApi::Counts ReadApi::counts(const std::uint64_t headSeq, const std::uint64_t now)
+{
+    const std::lock_guard lock(countsMutex_);
+    if (!counts_.has_value() || counts_->headSeq != headSeq || now >= counts_->at + kCountSeconds) {
+        counts_ = Counts{headSeq, now, registry_.activeSlotCount(now), registry_.cellCount()};
+    }
+    return *counts_;
+}
+
 http::Response ReadApi::status()
 {
     const std::uint64_t now = clock_();
@@ -201,9 +210,11 @@ http::Response ReadApi::status()
     const auto issuing = std::count_if(keys.begin(), keys.end(), [now](const DenomKeyState& key) {
         return !key.stopped && key.body.issueFrom <= now && now < key.body.issueUntil;
     });
+    const Counts counted = counts(head.seq, now);
     nlohmann::json answer = {{"v", kFormatVersion}, {"time", now}, {"startedAt", startedAt_},
         {"head", {{"seq", head.seq}, {"time", head.time}, {"logSize", head.logSize}}},
-        {"keys", {{"known", keys.size()}, {"issuing", issuing}}}};
+        {"keys", {{"known", keys.size()}, {"issuing", issuing}}},
+        {"counts", {{"aliases", counted.aliases}, {"cells", counted.cells}}}};
     if (status_) {
         answer.update(status_());
     }

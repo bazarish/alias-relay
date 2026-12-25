@@ -410,6 +410,9 @@ void checkReadApi()
     CHECK(status.at("chain").at("ok") == true);
     CHECK(!status.at("chain").contains("stuckAt"));
     CHECK(status.at("keys").at("issuing") == 0);
+    CHECK(status.at("counts").at("aliases") == stand.relayed.activeSlotCount(testNow()));
+    CHECK(status.at("counts").at("aliases") > 0);
+    CHECK(status.at("counts").at("cells") == stand.relayed.cellCount());
     CHECK(get("/api/log?from=0&count=100000").status == 400);
     CHECK(get("/api/slot/4/zz").status == 400);
     CHECK(get("/api/slot/" + toHex(gina.slot.id)).status == 400);
