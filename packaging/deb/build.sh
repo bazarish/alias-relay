@@ -11,15 +11,17 @@ readonly kArch=$(dpkg --print-architecture)
 readonly kPackage=bazarish-alias-relay
 readonly kStage=$kBuild/stage
 
-# A release tag, or dev with a commit count so that apt takes a later build for newer.
-if tag=$(git describe --tags --exact-match 2>/dev/null); then
-    if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        echo "a release tag is v and three numbers, as in v1.2.3: $tag" >&2
+# X.Y.Z-<commits since the tag>, 0.0.0-<commits> before the first one: apt takes a later build for newer.
+if described=$(git describe --tags --long --match 'v[0-9]*' 2>/dev/null); then
+    readonly kTag=${described%-*-g*}
+    if [[ ! $kTag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "a release tag is v and three numbers, as in v1.2.3: $kTag" >&2
         exit 1
     fi
-    readonly kVersion=${tag#v}
+    since=${described#"$kTag"-}
+    readonly kVersion=${kTag#v}-${since%%-*}
 else
-    readonly kVersion=0~dev.$(git rev-list --count HEAD)+$(git rev-parse --short HEAD)
+    readonly kVersion=0.0.0-$(git rev-list --count HEAD)
 fi
 
 cmake -S . -B "$kBuild" -G Ninja -DCMAKE_BUILD_TYPE=Release
