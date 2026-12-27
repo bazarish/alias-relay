@@ -11,6 +11,8 @@ EnvironmentFile=/etc/bazarish-alias-relay/relay.env
 ExecStart=/usr/lib/bazarish-alias-relay/bazarish-alias-relay $RELAY_ARGS
 Restart=on-failure
 RestartSec=5
+# A dial through an external SAM bridge ends at its own 90 seconds.
+TimeoutStopSec=120
 LimitNOFILE=65536
 
 StateDirectory=bazarish-alias-relay
@@ -21,7 +23,7 @@ PrivateDevices=true
 NoNewPrivileges=true
 CapabilityBoundingSet=
 AmbientCapabilities=
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged
