@@ -1,5 +1,6 @@
 // Bazarish project (c) 2026
 #include "MasterOverI2p.hpp"
+#include "Registry.hpp"
 
 #include "bazarish/I2pHttp.hpp"
 #include "bazarish/SealedPeer.hpp"
@@ -13,7 +14,6 @@ namespace {
 
 constexpr std::chrono::seconds kDialTimeout{90};
 constexpr std::chrono::seconds kReadTimeout{180};
-constexpr std::size_t kMaxUpdateBytes = 256 * 1024 * 1024;
 constexpr int kHttpOk = 200;
 
 std::optional<Bytes> askNode(i2p::Endpoint& endpoint, const std::string& host, const std::string& method,

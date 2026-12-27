@@ -139,9 +139,8 @@ i2p::EndpointConfig dialer(const std::string& target)
     return config;
 }
 
-std::vector<MirrorSource> sharedList(i2p::Router& router)
+std::vector<MirrorSource> sharedList(const std::shared_ptr<i2p::Endpoint>& endpoint)
 {
-    const std::shared_ptr<i2p::Endpoint> endpoint = router.createEndpoint(dialer({}));
     const auto peers = std::make_shared<peer::Client>(peer::Padding::eNone);
     std::vector<MirrorSource> sources;
     for (const std::string& host : builtInHosts()) {
@@ -204,12 +203,14 @@ try {
     routerConfig.dataDir = stateDir / kRouterDir;
     routerConfig.role = i2p::Role::eServer;
     i2p::Router router(routerConfig);
+    std::vector<std::shared_ptr<i2p::Endpoint>> dialers{router.createEndpoint(dialer({}))};
     std::optional<MirrorSource> link;
     if (!master.empty()) {
-        link = MirrorSource{master, true, masterOverI2p(router.createEndpoint(dialer(master)), master)};
+        dialers.push_back(router.createEndpoint(dialer(master)));
+        link = MirrorSource{master, true, masterOverI2p(dialers.back(), master)};
     }
     const std::string node = toHex(randomBytes(kNodeIdBytes));
-    Mirror mirror(registry, std::move(link), sharedList(router), kPollPeriod, unixNow, node);
+    Mirror mirror(registry, std::move(link), sharedList(dialers.front()), kPollPeriod, unixNow, node);
 
     http::Server::Options innerOptions;
     http::Server inner(innerOptions);
@@ -269,6 +270,9 @@ try {
     mirror.start();
     while (!gStop) {
         std::this_thread::sleep_for(kSignalPoll);
+    }
+    for (const std::shared_ptr<i2p::Endpoint>& endpoint : dialers) {
+        endpoint->stop();
     }
     mirror.stop();
     if (publicServer.has_value()) {

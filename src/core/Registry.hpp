@@ -21,6 +21,8 @@
 
 namespace bazarish::registry {
 
+inline constexpr std::size_t kMaxUpdateBytes = 256 * 1024 * 1024;
+
 class Refused : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
